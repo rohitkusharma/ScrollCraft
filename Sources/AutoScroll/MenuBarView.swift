@@ -161,6 +161,9 @@ struct MenuBarView: View {
                 withAnimation(.easeInOut(duration: 0.15)) {
                     coordinator.showExclusionsSection.toggle()
                 }
+                if coordinator.showExclusionsSection {
+                    coordinator.refreshInstalledApps()
+                }
             } label: {
                 HStack {
                     Text("Excluded Apps (\(settings.excludedBundleIDs.count))")
@@ -184,15 +187,34 @@ struct MenuBarView: View {
                     .controlSize(.small)
                 }
 
+                Menu {
+                    if coordinator.installedApps.isEmpty {
+                        Text("No installed apps found")
+                    } else {
+                        ForEach(coordinator.installedApps) { app in
+                            let isExcluded = settings.excludedBundleIDs.contains(app.bundleID)
+                            Button {
+                                coordinator.toggleExcludedBundleID(app.bundleID)
+                            } label: {
+                                if isExcluded {
+                                    Label(app.name, systemImage: "checkmark")
+                                } else {
+                                    Text(app.name)
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    Label("Add App from Mac…", systemImage: "plus.app")
+                }
+                .controlSize(.small)
+
                 HStack(spacing: 6) {
                     TextField("com.example.app", text: $coordinator.newBundleIDInput)
                         .textFieldStyle(.roundedBorder)
                         .font(.caption)
                     Button("Add") {
-                        let trimmed = coordinator.newBundleIDInput.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !trimmed.isEmpty && !settings.excludedBundleIDs.contains(trimmed) {
-                            settings.excludedBundleIDs.append(trimmed)
-                        }
+                        coordinator.addExcludedBundleID(coordinator.newBundleIDInput)
                         coordinator.newBundleIDInput = ""
                     }
                     .controlSize(.small)
@@ -200,30 +222,47 @@ struct MenuBarView: View {
                 }
 
                 if !settings.excludedBundleIDs.isEmpty {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ForEach(settings.excludedBundleIDs, id: \.self) { id in
-                                HStack {
-                                    Text(id)
-                                        .font(.caption)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                    Spacer()
-                                    Button {
-                                        coordinator.removeExcludedBundleID(id)
-                                    } label: {
-                                        Image(systemName: "xmark.circle.fill")
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
+                    if settings.excludedBundleIDs.count <= 4 {
+                        excludedAppsListContent
+                    } else {
+                        ScrollView {
+                            excludedAppsListContent
                         }
+                        .frame(height: 112)
                     }
-                    .frame(maxHeight: 90)
                 }
             }
         }
+    }
+
+    private var excludedAppsListContent: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(settings.excludedBundleIDs, id: \.self) { id in
+                HStack(spacing: 6) {
+                    if let name = coordinator.excludedAppDisplayName(for: id) {
+                        Text("\(name) (\(id))")
+                            .font(.caption)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    } else {
+                        Text(id)
+                            .font(.caption)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer()
+                    Button {
+                        coordinator.removeExcludedBundleID(id)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Remove \(id)")
+                }
+            }
+        }
+        .padding(.top, 2)
     }
 
     private var footerSection: some View {

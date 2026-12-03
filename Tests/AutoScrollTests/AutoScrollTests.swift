@@ -220,4 +220,38 @@ struct ReticleSizeTests {
         #expect(reloaded.reticleSize == 30.0)
         #expect(reloaded.engineConfig.reticleSize == 30.0)
     }
+
+    @Test("InstalledAppDiscovery finds and sorts app bundles while filtering excluded ID")
+    func installedAppDiscovery() throws {
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory.appendingPathComponent("AutoScrollAppDiscoveryTests-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempDir) }
+
+        func makeFakeApp(relativePath: String, name: String, bundleID: String) throws {
+            let appURL = tempDir.appendingPathComponent(relativePath, isDirectory: true)
+            let contentsURL = appURL.appendingPathComponent("Contents", isDirectory: true)
+            try fm.createDirectory(at: contentsURL, withIntermediateDirectories: true)
+            let plist: [String: Any] = [
+                "CFBundleIdentifier": bundleID,
+                "CFBundleDisplayName": name,
+                "CFBundleName": name,
+                "CFBundlePackageType": "APPL"
+            ]
+            let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+            try data.write(to: contentsURL.appendingPathComponent("Info.plist"))
+        }
+
+        try makeFakeApp(relativePath: "Zeta.app", name: "Zeta", bundleID: "com.example.zeta")
+        try makeFakeApp(relativePath: "Utilities/Alpha.app", name: "Alpha", bundleID: "com.example.alpha")
+        try makeFakeApp(relativePath: "Self.app", name: "AutoScroll", bundleID: "com.autoscroll.mac")
+
+        let apps = InstalledAppDiscovery.discoverApps(
+            in: [tempDir],
+            excludingBundleID: "com.autoscroll.mac"
+        )
+        #expect(apps.map(\.name) == ["Alpha", "Zeta"])
+        #expect(apps.map(\.bundleID) == ["com.example.alpha", "com.example.zeta"])
+        #expect(InstalledAppDiscovery.displayName(forBundleID: "com.example.zeta", installedApps: apps) == "Zeta")
+    }
 }

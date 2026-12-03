@@ -16,9 +16,11 @@ public final class AppCoordinator: ObservableObject {
     @Published public private(set) var lastExternalBundleID: String?
     @Published public var newBundleIDInput: String = ""
     @Published public var showExclusionsSection: Bool = false
+    @Published public private(set) var installedApps: [InstalledApp] = []
 
     private var permissionPollTask: Task<Void, Never>?
     private var workspaceTask: Task<Void, Never>?
+    private var installedAppsTask: Task<Void, Never>?
 
     public init() {
         let settings = AutoScrollSettings()
@@ -80,11 +82,13 @@ public final class AppCoordinator: ObservableObject {
         }
 
         startIfPermittedOrPoll()
+        refreshInstalledApps()
     }
 
     deinit {
         permissionPollTask?.cancel()
         workspaceTask?.cancel()
+        installedAppsTask?.cancel()
     }
 
     public func requestAccessibilityPermission() {
@@ -107,8 +111,38 @@ public final class AppCoordinator: ObservableObject {
         }
     }
 
+    public func addExcludedBundleID(_ bundleID: String) {
+        let trimmed = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !settings.excludedBundleIDs.contains(trimmed) else { return }
+        settings.excludedBundleIDs.append(trimmed)
+    }
+
+    public func toggleExcludedBundleID(_ bundleID: String) {
+        if let idx = settings.excludedBundleIDs.firstIndex(of: bundleID) {
+            settings.excludedBundleIDs.remove(at: idx)
+        } else {
+            addExcludedBundleID(bundleID)
+        }
+    }
+
     public func removeExcludedBundleID(_ bundleID: String) {
         settings.excludedBundleIDs.removeAll { $0 == bundleID }
+    }
+
+    public func excludedAppDisplayName(for bundleID: String) -> String? {
+        InstalledAppDiscovery.displayName(forBundleID: bundleID, installedApps: installedApps)
+    }
+
+    public func refreshInstalledApps() {
+        installedAppsTask?.cancel()
+        let currentBundleID = Bundle.main.bundleIdentifier
+        installedAppsTask = Task { [weak self] in
+            let apps = await Task.detached(priority: .utility) {
+                InstalledAppDiscovery.discoverApps(excludingBundleID: currentBundleID)
+            }.value
+            guard let self, !Task.isCancelled else { return }
+            self.installedApps = apps
+        }
     }
 
     private func startIfPermittedOrPoll() {
