@@ -128,20 +128,21 @@ struct MenuBarView: View {
                 step: 0.05
             )
 
+            sliderRow(
+                title: "Reticle Size",
+                valueText: "\(Int(settings.reticleSize)) px",
+                value: $settings.reticleSize,
+                range: 20...60,
+                step: 1
+            )
+            .disabled(!settings.showReticle)
+            .opacity(settings.showReticle ? 1.0 : 0.5)
+
             VStack(alignment: .leading, spacing: 6) {
                 Toggle("Smart link & tab passthrough", isOn: $settings.smartPassthrough)
                     .font(.subheadline)
                 Toggle("Show floating origin reticle", isOn: $settings.showReticle)
                     .font(.subheadline)
-                sliderRow(
-                    title: "Reticle Size",
-                    valueText: "\(Int(settings.reticleSize)) px",
-                    value: $settings.reticleSize,
-                    range: 20...60,
-                    step: 1
-                )
-                .disabled(!settings.showReticle)
-                .opacity(settings.showReticle ? 1.0 : 0.5)
                 Toggle("Reverse scroll direction", isOn: $settings.reverseDirection)
                     .font(.subheadline)
                 Toggle("Launch at login", isOn: Binding(
