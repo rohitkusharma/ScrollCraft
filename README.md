@@ -23,6 +23,9 @@ swift test --disable-sandbox
 
 # Build release AutoScroll.app bundle into ./dist/AutoScroll.app
 ./scripts/build_app.sh
+
+# Package AutoScroll-<version>.dmg into ./dist/
+./scripts/build_dmg.sh
 ```
 
 ## First Launch & Permissions
