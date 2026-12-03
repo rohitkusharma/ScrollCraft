@@ -1,0 +1,179 @@
+import CoreGraphics
+import Testing
+@testable import AutoScrollCore
+
+@Suite("ScrollMath Tests")
+struct ScrollMathTests {
+    @Test("Deadzone returns zero velocity")
+    func deadzoneZero() {
+        let v = ScrollMath.computeVelocity(
+            dx: 8,
+            dy: 8,
+            deadzone: 14,
+            speedMultiplier: 1.0,
+            exponent: 1.65,
+            verticalOnly: false
+        )
+        #expect(v == .zero)
+    }
+
+    @Test("Speed increases progressively with distance")
+    func progressiveSpeed() {
+        let near = ScrollMath.computeVelocity(
+            dx: 0,
+            dy: 30,
+            deadzone: 14,
+            speedMultiplier: 1.0,
+            exponent: 1.65,
+            verticalOnly: false
+        )
+        let far = ScrollMath.computeVelocity(
+            dx: 0,
+            dy: 180,
+            deadzone: 14,
+            speedMultiplier: 1.0,
+            exponent: 1.65,
+            verticalOnly: false
+        )
+        #expect(near.vy > 0)
+        #expect(far.vy > near.vy * 4)
+        #expect(near.vx == 0)
+        #expect(far.direction == .down)
+    }
+
+    @Test("Per-axis deadzone prevents accidental horizontal drift")
+    func axisSnap() {
+        let v = ScrollMath.computeVelocity(
+            dx: 4,
+            dy: -80,
+            deadzone: 14,
+            speedMultiplier: 1.0,
+            exponent: 1.65,
+            verticalOnly: false
+        )
+        #expect(v.vx == 0)
+        #expect(v.vy < 0)
+        #expect(v.direction == .up)
+    }
+
+    @Test("Vertical only mode suppresses horizontal velocity")
+    func verticalOnlySuppressesHorizontal() {
+        let v = ScrollMath.computeVelocity(
+            dx: 200,
+            dy: 50,
+            deadzone: 14,
+            speedMultiplier: 1.0,
+            exponent: 1.65,
+            verticalOnly: true
+        )
+        #expect(v.vx == 0)
+        #expect(v.vy > 0)
+        #expect(v.direction == .down)
+    }
+
+    @Test("Quartz to Cocoa conversion flips Y using primary screen height")
+    func quartzToCocoa() {
+        let pt = ScrollMath.quartzToCocoa(point: CGPoint(x: 250, y: 300), primaryScreenHeight: 1080)
+        #expect(pt == CGPoint(x: 250, y: 780))
+    }
+}
+
+@Suite("ScrollStateMachine Tests")
+struct ScrollStateMachineTests {
+    @Test("Quick middle click toggles sticky mode and left click cancels cleanly")
+    func quickClickStickyAndCancel() {
+        let sm = ScrollStateMachine()
+        let cfg = EngineConfig()
+        let anchor = CGPoint(x: 500, y: 500)
+
+        let downAction = sm.handleMiddleDown(at: anchor, nowMs: 1000, config: cfg, isAppExcluded: false)
+        #expect(downAction == .consume)
+
+        let upAction = sm.handleMiddleUp(at: CGPoint(x: 502, y: 503), nowMs: 1090, config: cfg)
+        #expect(upAction == .consume)
+        #expect(sm.state == .stickyActive(anchor: anchor, current: CGPoint(x: 502, y: 503)))
+
+        sm.handleMouseMove(at: CGPoint(x: 500, y: 650), config: cfg)
+        #expect(sm.state == .stickyActive(anchor: anchor, current: CGPoint(x: 500, y: 650)))
+
+        let cancelDown = sm.handleNonMiddleMouseDown(buttonNumber: 0)
+        #expect(cancelDown == .consume)
+        #expect(sm.state == .idle)
+
+        let cancelUp = sm.handleNonMiddleMouseUp(buttonNumber: 0)
+        #expect(cancelUp == .consume)
+
+        // Subsequent normal left clicks pass through
+        #expect(sm.handleNonMiddleMouseDown(buttonNumber: 0) == .passThrough)
+        #expect(sm.handleNonMiddleMouseUp(buttonNumber: 0) == .passThrough)
+    }
+
+    @Test("Smart passthrough replays middle click on link or tab")
+    func smartPassthroughReplays() {
+        let sm = ScrollStateMachine()
+        let cfg = EngineConfig(smartPassthrough: true)
+        let anchor = CGPoint(x: 320, y: 240)
+
+        _ = sm.handleMiddleDown(at: anchor, nowMs: 2000, config: cfg, isAppExcluded: false)
+        sm.updatePendingPassthrough(true)
+
+        let upAction = sm.handleMiddleUp(at: anchor, nowMs: 2070, config: cfg)
+        #expect(upAction == .consumeAndReplayMiddleClick(at: anchor))
+        #expect(sm.state == .idle)
+    }
+
+    @Test("Hold and drag past deadzone enters holdActive and stops on release")
+    func holdAndDragStopsOnRelease() {
+        let sm = ScrollStateMachine()
+        let cfg = EngineConfig(triggerMode: .both, deadzoneRadius: 14)
+        let anchor = CGPoint(x: 400, y: 400)
+
+        _ = sm.handleMiddleDown(at: anchor, nowMs: 3000, config: cfg, isAppExcluded: false)
+        sm.handleMouseMove(at: CGPoint(x: 400, y: 450), config: cfg)
+        #expect(sm.state == .holdActive(anchor: anchor, current: CGPoint(x: 400, y: 450)))
+
+        let upAction = sm.handleMiddleUp(at: CGPoint(x: 400, y: 450), nowMs: 3600, config: cfg)
+        #expect(upAction == .consume)
+        #expect(sm.state == .idle)
+    }
+
+    @Test("Hold timer activates holdActive and stops on release")
+    func holdTimerActivatesAndStopsOnRelease() {
+        let sm = ScrollStateMachine()
+        let cfg = EngineConfig(triggerMode: .both, holdThresholdMs: 220)
+        let anchor = CGPoint(x: 400, y: 400)
+
+        _ = sm.handleMiddleDown(at: anchor, nowMs: 4000, config: cfg, isAppExcluded: false)
+        let activated = sm.handleHoldTimerFired(currentPoint: anchor, config: cfg)
+        #expect(activated == true)
+        #expect(sm.state == .holdActive(anchor: anchor, current: anchor))
+
+        let upAction = sm.handleMiddleUp(at: anchor, nowMs: 4300, config: cfg)
+        #expect(upAction == .consume)
+        #expect(sm.state == .idle)
+    }
+
+    @Test("Excluded app passes through immediately")
+    func excludedAppPassesThrough() {
+        let sm = ScrollStateMachine()
+        let cfg = EngineConfig()
+        let action = sm.handleMiddleDown(at: .zero, nowMs: 5000, config: cfg, isAppExcluded: true)
+        #expect(action == .passThrough)
+        #expect(sm.state == .idle)
+    }
+
+    @Test("Escape key cancels sticky scrolling")
+    func escapeCancels() {
+        let sm = ScrollStateMachine()
+        let cfg = EngineConfig()
+        let anchor = CGPoint(x: 100, y: 100)
+
+        _ = sm.handleMiddleDown(at: anchor, nowMs: 6000, config: cfg, isAppExcluded: false)
+        _ = sm.handleMiddleUp(at: anchor, nowMs: 6050, config: cfg)
+        #expect(sm.state.isScrollingActive == true)
+
+        #expect(sm.handleEscapeKeyDown() == .consume)
+        #expect(sm.state == .idle)
+        #expect(sm.handleEscapeKeyDown() == .passThrough)
+    }
+}
