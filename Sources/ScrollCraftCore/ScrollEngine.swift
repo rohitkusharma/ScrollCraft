@@ -625,7 +625,8 @@ public final class ScrollEngine: @unchecked Sendable {
                 id: deviceID,
                 deviceName: resolved.kind.displayName,
                 kind: resolved.kind,
-                verticalDirection: resolved.kind == .trackpad ? .natural : .classic
+                verticalDirection: resolved.kind == .trackpad ? .natural : .classic,
+                horizontalDirection: resolved.kind == .trackpad ? .natural : .system
             )
         } else {
             profile = (resolved.kind == .trackpad) ? cfg.trackpadFallbackProfile : cfg.mouseFallbackProfile
@@ -640,6 +641,7 @@ public final class ScrollEngine: @unchecked Sendable {
             systemNatural: cfg.systemNaturalScrolling
         )
         let speed = profile.speedMultiplier
+        let directionInverted = ScrollDirectionMath.directionInvertedValue(for: profile)
 
         if profile.smoothScrolling && !isContinuous && !hasPhase {
             let deltaY = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
@@ -654,6 +656,9 @@ public final class ScrollEngine: @unchecked Sendable {
         }
 
         if !flipY && !flipX && abs(speed - 1.0) < 0.001 {
+            if let directionInverted {
+                event.setIntegerValueField(ScrollDirectionMath.directionInvertedField, value: directionInverted)
+            }
             return Unmanaged.passUnretained(event)
         }
 
@@ -682,6 +687,9 @@ public final class ScrollEngine: @unchecked Sendable {
         event.setDoubleValueField(.scrollWheelEventAcceleratedDeltaAxis2, value: out.accelX)
         event.setDoubleValueField(.scrollWheelEventRawDeltaAxis1, value: out.rawY)
         event.setDoubleValueField(.scrollWheelEventRawDeltaAxis2, value: out.rawX)
+        if let directionInverted {
+            event.setIntegerValueField(ScrollDirectionMath.directionInvertedField, value: directionInverted)
+        }
 
         return Unmanaged.passUnretained(event)
     }

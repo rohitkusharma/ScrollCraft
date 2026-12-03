@@ -206,6 +206,20 @@ struct MenuBarView: View {
                     .pickerStyle(.segmented)
                 }
 
+                if activeProfile.kind == .trackpad {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Toggle("Reverse browser swipe direction", isOn: profileBinding(for: activeProfile, keyPath: \.invertBrowserSwipe))
+                            .font(.subheadline)
+                        Text(
+                            activeProfile.invertBrowserSwipe
+                                ? "2-finger drag left → Forward, right → Back (Chromium)."
+                                : "2-finger drag left → Back, right → Forward (Chromium)."
+                        )
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    }
+                }
+
                 sliderRow(
                     title: "Scroll Speed",
                     valueText: String(format: "%.2fx", activeProfile.speedMultiplier),

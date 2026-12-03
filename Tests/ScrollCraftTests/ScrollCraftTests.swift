@@ -231,6 +231,28 @@ struct ReticleSizeTests {
 
         #expect(ScrollDirectionMath.shouldFlip(mode: .classic, systemNatural: true) == true)
         #expect(ScrollDirectionMath.shouldFlip(mode: .classic, systemNatural: false) == false)
+
+        let naturalTrackpad = DeviceScrollProfile.defaultTrackpadFallback()
+        #expect(naturalTrackpad.verticalDirection == .natural)
+        #expect(naturalTrackpad.horizontalDirection == .natural)
+        #expect(ScrollDirectionMath.directionInvertedValue(for: naturalTrackpad) == 0)
+
+        let systemTrackpad = DeviceScrollProfile(
+            id: "builtin:trackpad",
+            deviceName: "Built-in Trackpad",
+            kind: .trackpad,
+            verticalDirection: .system,
+            horizontalDirection: .system
+        )
+        #expect(ScrollDirectionMath.directionInvertedValue(for: systemTrackpad) == 0)
+
+        var invertedTrackpad = naturalTrackpad
+        invertedTrackpad.invertBrowserSwipe = true
+        #expect(ScrollDirectionMath.directionInvertedValue(for: invertedTrackpad) == 1)
+
+        let mouseFallback = DeviceScrollProfile.defaultMouseFallback()
+        #expect(mouseFallback.horizontalDirection == .system)
+        #expect(ScrollDirectionMath.directionInvertedValue(for: mouseFallback) == nil)
     }
 
     @Test("ScrollDeltaValues transforms direction, speed, and preserves non-zero integer ticks")
@@ -298,6 +320,29 @@ struct ReticleSizeTests {
         reloaded.resetDefaults()
         #expect(reloaded.profile(for: mouse).verticalDirection == .classic)
         #expect(reloaded.profile(for: mouse).smoothScrolling == false)
+
+        // Legacy profile JSON without invertBrowserSwipe key decodes cleanly as false,
+        // and updated invertBrowserSwipe persists across reloads.
+        let legacyJSON = """
+        {"id":"builtin:trackpad","deviceName":"Built-in Trackpad","kind":"trackpad","verticalDirection":"natural","horizontalDirection":"natural","speedMultiplier":1,"smoothScrolling":true}
+        """.data(using: .utf8)!
+        let decodedLegacy = try! JSONDecoder().decode(DeviceScrollProfile.self, from: legacyJSON)
+        #expect(decodedLegacy.invertBrowserSwipe == false)
+
+        let trackpad = InputDeviceInfo(
+            id: trackpadID,
+            name: "Built-in Trackpad",
+            kind: .trackpad,
+            transport: "Internal",
+            vendorID: -1,
+            productID: -1,
+            isBuiltIn: true
+        )
+        var tpProfile = reloaded.profile(for: trackpad)
+        tpProfile.invertBrowserSwipe = true
+        reloaded.updateProfile(tpProfile)
+        let reloadedAgain = ScrollCraftSettings(defaults: defaults)
+        #expect(reloadedAgain.profile(for: trackpad).invertBrowserSwipe == true)
     }
 
     @Test("InstalledAppDiscovery finds and sorts app bundles while filtering excluded ID")

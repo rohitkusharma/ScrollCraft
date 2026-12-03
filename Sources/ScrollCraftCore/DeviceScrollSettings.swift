@@ -40,8 +40,20 @@ public struct DeviceScrollProfile: Identifiable, Codable, Sendable, Equatable {
     public var kind: DeviceKind
     public var verticalDirection: ScrollDirectionMode
     public var horizontalDirection: ScrollDirectionMode
+    public var invertBrowserSwipe: Bool
     public var speedMultiplier: Double
     public var smoothScrolling: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case deviceName
+        case kind
+        case verticalDirection
+        case horizontalDirection
+        case invertBrowserSwipe
+        case speedMultiplier
+        case smoothScrolling
+    }
 
     public init(
         id: String,
@@ -49,6 +61,7 @@ public struct DeviceScrollProfile: Identifiable, Codable, Sendable, Equatable {
         kind: DeviceKind,
         verticalDirection: ScrollDirectionMode = .system,
         horizontalDirection: ScrollDirectionMode = .system,
+        invertBrowserSwipe: Bool = false,
         speedMultiplier: Double = 1.0,
         smoothScrolling: Bool = false
     ) {
@@ -57,8 +70,21 @@ public struct DeviceScrollProfile: Identifiable, Codable, Sendable, Equatable {
         self.kind = kind
         self.verticalDirection = verticalDirection
         self.horizontalDirection = horizontalDirection
+        self.invertBrowserSwipe = invertBrowserSwipe
         self.speedMultiplier = speedMultiplier
         self.smoothScrolling = smoothScrolling
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        deviceName = try container.decode(String.self, forKey: .deviceName)
+        kind = try container.decode(DeviceKind.self, forKey: .kind)
+        verticalDirection = try container.decodeIfPresent(ScrollDirectionMode.self, forKey: .verticalDirection) ?? .system
+        horizontalDirection = try container.decodeIfPresent(ScrollDirectionMode.self, forKey: .horizontalDirection) ?? .system
+        invertBrowserSwipe = try container.decodeIfPresent(Bool.self, forKey: .invertBrowserSwipe) ?? false
+        speedMultiplier = try container.decodeIfPresent(Double.self, forKey: .speedMultiplier) ?? 1.0
+        smoothScrolling = try container.decodeIfPresent(Bool.self, forKey: .smoothScrolling) ?? false
     }
 
     public static func defaultTrackpadFallback() -> DeviceScrollProfile {
@@ -67,7 +93,7 @@ public struct DeviceScrollProfile: Identifiable, Codable, Sendable, Equatable {
             deviceName: "Any Trackpad",
             kind: .trackpad,
             verticalDirection: .natural,
-            horizontalDirection: .system,
+            horizontalDirection: .natural,
             speedMultiplier: 1.0,
             smoothScrolling: false
         )
@@ -91,7 +117,7 @@ public struct DeviceScrollProfile: Identifiable, Codable, Sendable, Equatable {
             deviceName: device.name,
             kind: device.kind,
             verticalDirection: device.kind == .trackpad ? .natural : .classic,
-            horizontalDirection: .system,
+            horizontalDirection: device.kind == .trackpad ? .natural : .system,
             speedMultiplier: 1.0,
             smoothScrolling: false
         )
@@ -114,6 +140,9 @@ public enum SystemScrollPreferences {
 }
 
 public enum ScrollDirectionMath {
+    /// CoreGraphics field backing `NSEvent.isDirectionInvertedFromDevice`.
+    public static let directionInvertedField = CGEventField(rawValue: 137)!
+
     public static func shouldFlip(mode: ScrollDirectionMode, systemNatural: Bool) -> Bool {
         switch mode {
         case .system:
@@ -123,6 +152,13 @@ public enum ScrollDirectionMath {
         case .classic:
             return systemNatural
         }
+    }
+
+    /// Returns the `isDirectionInvertedFromDevice` flag (`0` or `1`) for Chromium trackpad
+    /// history navigation, or `nil` to keep the system flag unchanged (mice).
+    public static func directionInvertedValue(for profile: DeviceScrollProfile) -> Int64? {
+        guard profile.kind == .trackpad else { return nil }
+        return profile.invertBrowserSwipe ? 1 : 0
     }
 }
 
