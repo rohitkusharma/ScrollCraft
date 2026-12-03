@@ -42,7 +42,7 @@ public final class AppCoordinator: ObservableObject {
     public init() {
         let settings = ScrollCraftSettings()
         let reticle = ReticleWindowController(reticleSize: settings.reticleSize)
-        let hidTracker = HIDDeviceTracker()
+        let hidTracker = HIDDeviceTracker(initiallyVerifiedMouseIDs: Set(settings.verifiedMouseIDs))
         self.settings = settings
         self.reticleController = reticle
         self.hidTracker = hidTracker
@@ -76,6 +76,12 @@ public final class AppCoordinator: ObservableObject {
 
         hidTracker.onDevicesChanged = { [weak self] devices in
             self?.handleConnectedDevicesChanged(devices)
+        }
+        hidTracker.onMouseVerified = { [weak self] verifiedID in
+            guard let self else { return }
+            if !self.settings.verifiedMouseIDs.contains(verifiedID) {
+                self.settings.verifiedMouseIDs.append(verifiedID)
+            }
         }
         hidTracker.start()
 
@@ -148,11 +154,14 @@ public final class AppCoordinator: ObservableObject {
     }
 
     public func selectableDeviceProfiles() -> [DeviceScrollProfile] {
-        var list: [DeviceScrollProfile] = connectedDevices.map { settings.profile(for: $0) }
+        let ignored = Set(settings.ignoredDeviceIDs)
+        var list: [DeviceScrollProfile] = connectedDevices
+            .filter { !ignored.contains($0.id) }
+            .map { settings.profile(for: $0) }
         let existingIDs = Set(list.map(\.id))
 
         for saved in settings.deviceProfiles.values.sorted(by: { $0.deviceName < $1.deviceName }) {
-            if !existingIDs.contains(saved.id) {
+            if !ignored.contains(saved.id) && !existingIDs.contains(saved.id) {
                 list.append(saved)
             }
         }
@@ -160,6 +169,22 @@ public final class AppCoordinator: ObservableObject {
         list.append(settings.trackpadFallbackProfile)
         list.append(settings.mouseFallbackProfile)
         return list
+    }
+
+    public func hideDevice(id: String) {
+        guard id != "builtin:trackpad", !id.hasPrefix("fallback:") else { return }
+        if !settings.ignoredDeviceIDs.contains(id) {
+            settings.ignoredDeviceIDs.append(id)
+        }
+        let available = selectableDeviceProfiles()
+        if let first = available.first {
+            selectedDeviceID = first.id
+        }
+    }
+
+    public func restoreHiddenDevices() {
+        settings.ignoredDeviceIDs = []
+        handleConnectedDevicesChanged(connectedDevices)
     }
 
     public func currentSelectedProfile() -> DeviceScrollProfile {

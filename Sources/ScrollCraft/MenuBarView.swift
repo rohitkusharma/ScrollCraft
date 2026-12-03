@@ -143,6 +143,12 @@ struct MenuBarView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
+
+                if !profiles.contains(where: { $0.kind == .mouse && !$0.id.hasPrefix("fallback:") }) {
+                    Text("Move or scroll an external mouse to detect it automatically.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             VStack(alignment: .leading, spacing: 10) {
@@ -158,6 +164,12 @@ struct MenuBarView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
+                    if activeProfile.id != "builtin:trackpad" && !activeProfile.id.hasPrefix("fallback:") {
+                        Button("Hide") {
+                            coordinator.hideDevice(id: activeProfile.id)
+                        }
+                        .controlSize(.mini)
+                    }
                     Button("Reset") {
                         settings.resetProfile(
                             forID: activeProfile.id,
@@ -215,6 +227,14 @@ struct MenuBarView: View {
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .disabled(!settings.perDeviceScrollEnabled)
             .opacity(settings.perDeviceScrollEnabled ? 1.0 : 0.5)
+
+            if !settings.ignoredDeviceIDs.isEmpty {
+                Button("Show \(settings.ignoredDeviceIDs.count) hidden device(s)") {
+                    coordinator.restoreHiddenDevices()
+                }
+                .font(.caption)
+                .buttonStyle(.link)
+            }
         }
     }
 
@@ -285,6 +305,8 @@ struct MenuBarView: View {
                 .opacity(settings.showReticle ? 1.0 : 0.5)
 
                 VStack(alignment: .leading, spacing: 6) {
+                    Toggle("3-finger tap on trackpad", isOn: $settings.threeFingerTapAutoScroll)
+                        .font(.subheadline)
                     Toggle("Smart link & tab passthrough", isOn: $settings.smartPassthrough)
                         .font(.subheadline)
                     Toggle("Show floating origin reticle", isOn: $settings.showReticle)

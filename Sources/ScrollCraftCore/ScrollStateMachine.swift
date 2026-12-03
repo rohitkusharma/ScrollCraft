@@ -230,4 +230,23 @@ public final class ScrollStateMachine {
             return .passThrough
         }
     }
+
+    /// Toggles sticky auto-scroll mode from a non-mouse trigger (such as a 3-finger trackpad tap).
+    /// Returns `true` if sticky auto-scroll became active, `false` if deactivated or ignored.
+    @discardableResult
+    public func handleExternalToggle(
+        at point: CGPoint,
+        config: EngineConfig,
+        isAppExcluded: Bool
+    ) -> Bool {
+        if state.isScrollingActive || state != .idle {
+            state = .idle
+            return false
+        }
+        guard config.isEnabled, config.autoScrollEnabled, !isAppExcluded else {
+            return false
+        }
+        state = .stickyActive(anchor: point, current: point)
+        return true
+    }
 }

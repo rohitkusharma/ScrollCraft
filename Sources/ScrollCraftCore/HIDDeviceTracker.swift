@@ -9,6 +9,7 @@ public struct InputDeviceInfo: Identifiable, Hashable, Sendable {
     public let vendorID: Int
     public let productID: Int
     public let isBuiltIn: Bool
+    public let hasKeyboardSibling: Bool
 
     public init(
         id: String,
@@ -17,7 +18,8 @@ public struct InputDeviceInfo: Identifiable, Hashable, Sendable {
         transport: String,
         vendorID: Int,
         productID: Int,
-        isBuiltIn: Bool
+        isBuiltIn: Bool,
+        hasKeyboardSibling: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -26,6 +28,7 @@ public struct InputDeviceInfo: Identifiable, Hashable, Sendable {
         self.vendorID = vendorID
         self.productID = productID
         self.isBuiltIn = isBuiltIn
+        self.hasKeyboardSibling = hasKeyboardSibling
     }
 
     public static func stableID(
@@ -48,22 +51,42 @@ public final class HIDDeviceTracker: @unchecked Sendable {
         var timestampNs: UInt64
     }
 
+    private struct HardwareSignature: Hashable {
+        let vendorID: Int
+        let productID: Int
+        let locationID: Int
+    }
+
     private let lock = NSLock()
     private var manager: IOHIDManager?
     private var runLoop: CFRunLoop?
     private var thread: Thread?
 
     private var deviceMap: [UnsafeRawPointer: InputDeviceInfo] = [:]
+    private var keyboardSignatures: Set<HardwareSignature> = []
+    private var verifiedMouseIDs: Set<String> = []
     private var connectedDevices: [InputDeviceInfo] = []
     private var lastMouseActivity: RecentActivity?
     private var lastTrackpadActivity: RecentActivity?
 
     public var onDevicesChanged: (@MainActor @Sendable ([InputDeviceInfo]) -> Void)?
+    public var onMouseVerified: (@MainActor @Sendable (String) -> Void)?
 
-    public init() {}
+    public init(initiallyVerifiedMouseIDs: Set<String> = []) {
+        self.verifiedMouseIDs = initiallyVerifiedMouseIDs
+    }
 
     deinit {
         stop()
+    }
+
+    public func setInitiallyVerifiedMouseIDs(_ ids: Set<String>) {
+        lock.lock()
+        verifiedMouseIDs.formUnion(ids)
+        rebuildConnectedListLocked()
+        let list = connectedDevices
+        lock.unlock()
+        notifyDevicesChanged(list)
     }
 
     public func currentDevices() -> [InputDeviceInfo] {
@@ -83,6 +106,7 @@ public final class HIDDeviceTracker: @unchecked Sendable {
         let matching: [[String: Any]] = [
             [kIOHIDDeviceUsagePageKey: kHIDPage_GenericDesktop, kIOHIDDeviceUsageKey: kHIDUsage_GD_Mouse],
             [kIOHIDDeviceUsagePageKey: kHIDPage_GenericDesktop, kIOHIDDeviceUsageKey: kHIDUsage_GD_Pointer],
+            [kIOHIDDeviceUsagePageKey: kHIDPage_GenericDesktop, kIOHIDDeviceUsageKey: kHIDUsage_GD_Keyboard],
             [kIOHIDDeviceUsagePageKey: kHIDPage_Digitizer, kIOHIDDeviceUsageKey: kHIDUsage_Dig_TouchPad]
         ]
         IOHIDManagerSetDeviceMatchingMultiple(mgr, matching as CFArray)
@@ -100,11 +124,11 @@ public final class HIDDeviceTracker: @unchecked Sendable {
                 .handleDeviceRemoved(device)
         }, ctx)
 
-        IOHIDManagerRegisterInputValueCallback(mgr, { context, _, sender, _ in
+        IOHIDManagerRegisterInputValueCallback(mgr, { context, _, sender, value in
             guard let context, let sender else { return }
             let device = Unmanaged<IOHIDDevice>.fromOpaque(sender).takeUnretainedValue()
             Unmanaged<HIDDeviceTracker>.fromOpaque(context).takeUnretainedValue()
-                .handleInput(from: device)
+                .handleInput(from: device, value: value)
         }, ctx)
 
         lock.lock()
@@ -141,6 +165,7 @@ public final class HIDDeviceTracker: @unchecked Sendable {
         runLoop = nil
         thread = nil
         deviceMap.removeAll()
+        keyboardSignatures.removeAll()
         lastMouseActivity = nil
         lastTrackpadActivity = nil
         lock.unlock()
@@ -199,6 +224,20 @@ public final class HIDDeviceTracker: @unchecked Sendable {
     }
 
     private func handleDeviceMatched(_ device: IOHIDDevice) {
+        if isKeyboardInterface(device) {
+            if let sig = hardwareSignature(device) {
+                lock.lock()
+                let inserted = keyboardSignatures.insert(sig).inserted
+                if inserted, let mgr = manager {
+                    lock.unlock()
+                    refreshDeviceSnapshotLocked(from: mgr)
+                    return
+                }
+                lock.unlock()
+            }
+            return
+        }
+
         guard let info = makeDeviceInfo(device) else { return }
         let key = Unmanaged.passUnretained(device).toOpaque()
 
@@ -223,15 +262,33 @@ public final class HIDDeviceTracker: @unchecked Sendable {
         notifyDevicesChanged(list)
     }
 
-    private func handleInput(from device: IOHIDDevice) {
+    private func handleInput(from device: IOHIDDevice, value: IOHIDValue) {
+        let elem = IOHIDValueGetElement(value)
+        let usagePage = Int(IOHIDElementGetUsagePage(elem))
+        let usage = Int(IOHIDElementGetUsage(elem))
+
+        let isPointerOrWheelElement =
+            (usagePage == kHIDPage_GenericDesktop && (
+                usage == kHIDUsage_GD_X ||
+                usage == kHIDUsage_GD_Y ||
+                usage == kHIDUsage_GD_Z ||
+                usage == kHIDUsage_GD_Wheel
+            )) ||
+            (usagePage == kHIDPage_Button) ||
+            (usagePage == kHIDPage_Digitizer)
+
+        guard isPointerOrWheelElement else { return }
+
         let key = Unmanaged.passUnretained(device).toOpaque()
         let nowNs = DispatchTime.now().uptimeNanoseconds
+        var newlyVerifiedID: String?
+        var updatedList: [InputDeviceInfo]?
 
         lock.lock()
         let info: InputDeviceInfo?
         if let cached = deviceMap[key] {
             info = cached
-        } else if let created = makeDeviceInfo(device) {
+        } else if !isKeyboardInterface(device), let created = makeDeviceInfo(device) {
             deviceMap[key] = created
             rebuildConnectedListLocked()
             info = created
@@ -244,11 +301,23 @@ public final class HIDDeviceTracker: @unchecked Sendable {
             switch info.kind {
             case .mouse:
                 lastMouseActivity = activity
+                if verifiedMouseIDs.insert(info.id).inserted {
+                    newlyVerifiedID = info.id
+                    rebuildConnectedListLocked()
+                    updatedList = connectedDevices
+                }
             case .trackpad:
                 lastTrackpadActivity = activity
             }
         }
         lock.unlock()
+
+        if let newlyVerifiedID, let cb = onMouseVerified {
+            Task { @MainActor in cb(newlyVerifiedID) }
+        }
+        if let updatedList {
+            notifyDevicesChanged(updatedList)
+        }
     }
 
     private func refreshDeviceSnapshotLocked(from mgr: IOHIDManager) {
@@ -259,10 +328,23 @@ public final class HIDDeviceTracker: @unchecked Sendable {
         defer { rawValues.deallocate() }
         CFSetGetValues(cfDevices, rawValues)
 
-        lock.lock()
+        var devs: [IOHIDDevice] = []
+        devs.reserveCapacity(count)
         for i in 0..<count {
             guard let ptr = rawValues[i] else { continue }
-            let dev = Unmanaged<IOHIDDevice>.fromOpaque(ptr).takeUnretainedValue()
+            devs.append(Unmanaged<IOHIDDevice>.fromOpaque(ptr).takeUnretainedValue())
+        }
+
+        lock.lock()
+        keyboardSignatures.removeAll()
+        for dev in devs where isKeyboardInterface(dev) {
+            if let sig = hardwareSignature(dev) {
+                keyboardSignatures.insert(sig)
+            }
+        }
+        deviceMap.removeAll()
+        for (idx, dev) in devs.enumerated() where !isKeyboardInterface(dev) {
+            guard let ptr = rawValues[idx] else { continue }
             if let info = makeDeviceInfo(dev) {
                 deviceMap[ptr] = info
             }
@@ -277,6 +359,11 @@ public final class HIDDeviceTracker: @unchecked Sendable {
     private func rebuildConnectedListLocked() {
         var unique: [String: InputDeviceInfo] = [:]
         for info in deviceMap.values {
+            if info.kind == .mouse && info.hasKeyboardSibling && !verifiedMouseIDs.contains(info.id) {
+                // Combo USB dongles (such as 2.4G keyboard receivers) advertise a dormant 1/2 mouse interface.
+                // Only expose them once actual mouse movement, clicks, or scroll wheel input is observed.
+                continue
+            }
             unique[info.id] = info
         }
         connectedDevices = unique.values.sorted { lhs, rhs in
@@ -296,6 +383,20 @@ public final class HIDDeviceTracker: @unchecked Sendable {
         Task { @MainActor in cb(devices) }
     }
 
+    private func isKeyboardInterface(_ device: IOHIDDevice) -> Bool {
+        let usagePage = (IOHIDDeviceGetProperty(device, kIOHIDPrimaryUsagePageKey as CFString) as? Int) ?? 0
+        let usage = (IOHIDDeviceGetProperty(device, kIOHIDPrimaryUsageKey as CFString) as? Int) ?? 0
+        return usagePage == kHIDPage_GenericDesktop && usage == kHIDUsage_GD_Keyboard
+    }
+
+    private func hardwareSignature(_ device: IOHIDDevice) -> HardwareSignature? {
+        let vendorID = (IOHIDDeviceGetProperty(device, kIOHIDVendorIDKey as CFString) as? Int) ?? -1
+        let productID = (IOHIDDeviceGetProperty(device, kIOHIDProductIDKey as CFString) as? Int) ?? -1
+        let locationID = (IOHIDDeviceGetProperty(device, kIOHIDLocationIDKey as CFString) as? Int) ?? -1
+        guard vendorID != -1 || locationID != -1 else { return nil }
+        return HardwareSignature(vendorID: vendorID, productID: productID, locationID: locationID)
+    }
+
     private func makeDeviceInfo(_ device: IOHIDDevice) -> InputDeviceInfo? {
         let rawName = (IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -313,6 +414,26 @@ public final class HIDDeviceTracker: @unchecked Sendable {
             (isBuiltIn && transport == "FIFO")
 
         let kind: DeviceKind = isTrackpad ? .trackpad : .mouse
+        if kind == .mouse {
+            // Verify this pointing interface actually exposes X/Y or Wheel elements (not a stray vendor/audio control).
+            let elements = (IOHIDDeviceCopyMatchingElements(device, nil, IOOptionBits(kIOHIDOptionsTypeNone)) as? [IOHIDElement]) ?? []
+            let hasPointerElements = elements.contains { elem in
+                let p = Int(IOHIDElementGetUsagePage(elem))
+                let u = Int(IOHIDElementGetUsage(elem))
+                return p == kHIDPage_GenericDesktop && (u == kHIDUsage_GD_X || u == kHIDUsage_GD_Y || u == kHIDUsage_GD_Wheel)
+            }
+            if !hasPointerElements {
+                return nil
+            }
+        }
+
+        let hasKeyboardSibling: Bool
+        if kind == .mouse, let sig = hardwareSignature(device) {
+            hasKeyboardSibling = keyboardSignatures.contains(sig) || lowered.contains("receiver") || lowered.contains("keyboard")
+        } else {
+            hasKeyboardSibling = false
+        }
+
         let displayName: String
         if isBuiltIn && kind == .trackpad {
             displayName = "Built-in Trackpad"
@@ -337,7 +458,8 @@ public final class HIDDeviceTracker: @unchecked Sendable {
             transport: transport,
             vendorID: vendorID,
             productID: productID,
-            isBuiltIn: isBuiltIn
+            isBuiltIn: isBuiltIn,
+            hasKeyboardSibling: hasKeyboardSibling
         )
     }
 }

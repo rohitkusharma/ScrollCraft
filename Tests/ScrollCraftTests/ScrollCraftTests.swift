@@ -333,4 +333,54 @@ struct ReticleSizeTests {
         #expect(apps.map(\.bundleID) == ["com.example.alpha", "com.example.zeta"])
         #expect(InstalledAppDiscovery.displayName(forBundleID: "com.example.zeta", installedApps: apps) == "Zeta")
     }
+
+    @Test("ThreeFingerTapDetector triggers on quick 3-finger tap and rejects swipes or 2-finger taps")
+    func threeFingerTapDetection() {
+        #expect(MemoryLayout<MTTouch>.stride == 96)
+
+        var detector = ThreeFingerTapDetector()
+        let down: [TouchSample] = [
+            TouchSample(id: 1, state: 4, x: 0.30, y: 0.50),
+            TouchSample(id: 2, state: 4, x: 0.50, y: 0.52),
+            TouchSample(id: 3, state: 4, x: 0.70, y: 0.50)
+        ]
+        #expect(detector.processFrame(timestamp: 1.00, touches: down) == false)
+        let hold: [TouchSample] = [
+            TouchSample(id: 1, state: 5, x: 0.305, y: 0.505),
+            TouchSample(id: 2, state: 5, x: 0.505, y: 0.522),
+            TouchSample(id: 3, state: 5, x: 0.702, y: 0.502)
+        ]
+        #expect(detector.processFrame(timestamp: 1.08, touches: hold) == false)
+        #expect(detector.processFrame(timestamp: 1.12, touches: []) == true)
+
+        // 3-finger swipe should NOT trigger
+        #expect(detector.processFrame(timestamp: 2.00, touches: down) == false)
+        let moved: [TouchSample] = [
+            TouchSample(id: 1, state: 5, x: 0.30, y: 0.65),
+            TouchSample(id: 2, state: 5, x: 0.50, y: 0.67),
+            TouchSample(id: 3, state: 5, x: 0.70, y: 0.65)
+        ]
+        #expect(detector.processFrame(timestamp: 2.09, touches: moved) == false)
+        #expect(detector.processFrame(timestamp: 2.15, touches: []) == false)
+
+        // 2-finger tap should NOT trigger
+        let twoFingers = Array(down.prefix(2))
+        #expect(detector.processFrame(timestamp: 3.00, touches: twoFingers) == false)
+        #expect(detector.processFrame(timestamp: 3.08, touches: []) == false)
+    }
+
+    @Test("ScrollStateMachine external toggle starts and stops sticky scrolling")
+    func externalToggleSticky() {
+        let sm = ScrollStateMachine()
+        let cfg = EngineConfig()
+        let anchor = CGPoint(x: 420, y: 310)
+
+        let started = sm.handleExternalToggle(at: anchor, config: cfg, isAppExcluded: false)
+        #expect(started == true)
+        #expect(sm.state == .stickyActive(anchor: anchor, current: anchor))
+
+        let stopped = sm.handleExternalToggle(at: anchor, config: cfg, isAppExcluded: false)
+        #expect(stopped == false)
+        #expect(sm.state == .idle)
+    }
 }

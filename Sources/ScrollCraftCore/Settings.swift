@@ -39,6 +39,7 @@ public struct EngineConfig: Sendable, Equatable {
     public var accelerationExponent: Double
     public var reverseDirection: Bool
     public var smartPassthrough: Bool
+    public var threeFingerTapAutoScroll: Bool
     public var showReticle: Bool
     public var reticleSize: Double
     public var holdThresholdMs: Double
@@ -59,6 +60,7 @@ public struct EngineConfig: Sendable, Equatable {
         accelerationExponent: Double = 1.65,
         reverseDirection: Bool = false,
         smartPassthrough: Bool = true,
+        threeFingerTapAutoScroll: Bool = true,
         showReticle: Bool = true,
         reticleSize: Double = 30.0,
         holdThresholdMs: Double = 220.0,
@@ -78,6 +80,7 @@ public struct EngineConfig: Sendable, Equatable {
         self.accelerationExponent = accelerationExponent
         self.reverseDirection = reverseDirection
         self.smartPassthrough = smartPassthrough
+        self.threeFingerTapAutoScroll = threeFingerTapAutoScroll
         self.showReticle = showReticle
         self.reticleSize = reticleSize
         self.holdThresholdMs = holdThresholdMs
@@ -101,6 +104,7 @@ public final class ScrollCraftSettings: ObservableObject {
         static let accelerationExponent = "accelerationExponent"
         static let reverseDirection = "reverseDirection"
         static let smartPassthrough = "smartPassthrough"
+        static let threeFingerTapAutoScroll = "threeFingerTapAutoScroll"
         static let showReticle = "showReticle"
         static let reticleSize = "reticleSize"
         static let holdThresholdMs = "holdThresholdMs"
@@ -108,6 +112,8 @@ public final class ScrollCraftSettings: ObservableObject {
         static let deviceProfiles = "deviceProfiles"
         static let trackpadFallbackProfile = "trackpadFallbackProfile"
         static let mouseFallbackProfile = "mouseFallbackProfile"
+        static let verifiedMouseIDs = "verifiedMouseIDs"
+        static let ignoredDeviceIDs = "ignoredDeviceIDs"
     }
 
     private let defaults: UserDefaults
@@ -146,6 +152,9 @@ public final class ScrollCraftSettings: ObservableObject {
     @Published public var smartPassthrough: Bool {
         didSet { defaults.set(smartPassthrough, forKey: Keys.smartPassthrough); notifyChange() }
     }
+    @Published public var threeFingerTapAutoScroll: Bool {
+        didSet { defaults.set(threeFingerTapAutoScroll, forKey: Keys.threeFingerTapAutoScroll); notifyChange() }
+    }
     @Published public var showReticle: Bool {
         didSet { defaults.set(showReticle, forKey: Keys.showReticle); notifyChange() }
     }
@@ -166,6 +175,12 @@ public final class ScrollCraftSettings: ObservableObject {
     }
     @Published public var mouseFallbackProfile: DeviceScrollProfile {
         didSet { saveCodable(mouseFallbackProfile, forKey: Keys.mouseFallbackProfile); notifyChange() }
+    }
+    @Published public var verifiedMouseIDs: [String] {
+        didSet { defaults.set(verifiedMouseIDs, forKey: Keys.verifiedMouseIDs) }
+    }
+    @Published public var ignoredDeviceIDs: [String] {
+        didSet { defaults.set(ignoredDeviceIDs, forKey: Keys.ignoredDeviceIDs) }
     }
     @Published public var launchAtLogin: Bool = false
 
@@ -232,6 +247,12 @@ public final class ScrollCraftSettings: ObservableObject {
             self.smartPassthrough = true
         }
 
+        if defaults.object(forKey: Keys.threeFingerTapAutoScroll) != nil {
+            self.threeFingerTapAutoScroll = defaults.bool(forKey: Keys.threeFingerTapAutoScroll)
+        } else {
+            self.threeFingerTapAutoScroll = true
+        }
+
         if defaults.object(forKey: Keys.showReticle) != nil {
             self.showReticle = defaults.bool(forKey: Keys.showReticle)
         } else {
@@ -261,6 +282,8 @@ public final class ScrollCraftSettings: ObservableObject {
             ?? .defaultTrackpadFallback()
         self.mouseFallbackProfile = Self.loadCodable(DeviceScrollProfile.self, from: defaults, key: Keys.mouseFallbackProfile)
             ?? .defaultMouseFallback()
+        self.verifiedMouseIDs = defaults.stringArray(forKey: Keys.verifiedMouseIDs) ?? []
+        self.ignoredDeviceIDs = defaults.stringArray(forKey: Keys.ignoredDeviceIDs) ?? []
 
         if Bundle.main.bundleURL.pathExtension == "app" {
             self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
@@ -354,12 +377,14 @@ public final class ScrollCraftSettings: ObservableObject {
         accelerationExponent = 1.65
         reverseDirection = false
         smartPassthrough = true
+        threeFingerTapAutoScroll = true
         showReticle = true
         reticleSize = 30.0
         holdThresholdMs = 220.0
         deviceProfiles = [:]
         trackpadFallbackProfile = .defaultTrackpadFallback()
         mouseFallbackProfile = .defaultMouseFallback()
+        ignoredDeviceIDs = []
     }
 
     public var engineConfig: EngineConfig {
@@ -375,6 +400,7 @@ public final class ScrollCraftSettings: ObservableObject {
             accelerationExponent: accelerationExponent,
             reverseDirection: reverseDirection,
             smartPassthrough: smartPassthrough,
+            threeFingerTapAutoScroll: threeFingerTapAutoScroll,
             showReticle: showReticle,
             reticleSize: reticleSize,
             holdThresholdMs: holdThresholdMs,

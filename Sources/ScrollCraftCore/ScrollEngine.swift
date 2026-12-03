@@ -54,6 +54,7 @@ public final class ScrollEngine: @unchecked Sendable {
     private var lastReportedDirection: ReticleDirection = .idle
     private var frontmostBundleID: String?
     private var isActiveScrollUI = false
+    private var tapMonitor: TrackpadTapMonitor?
 
     public init(
         config: EngineConfig,
@@ -67,8 +68,19 @@ public final class ScrollEngine: @unchecked Sendable {
 
     public func updateConfig(_ newConfig: EngineConfig) {
         var shouldDeactivate = false
+        var shouldStartMonitor = false
+        var shouldStopMonitor = false
+
         stateLock.lock()
         self.config = newConfig
+        let tapRunning = (eventTap != nil)
+        let wantsThreeFinger = newConfig.isEnabled && newConfig.autoScrollEnabled && newConfig.threeFingerTapAutoScroll && tapRunning
+        if wantsThreeFinger && tapMonitor == nil {
+            shouldStartMonitor = true
+        } else if !wantsThreeFinger && tapMonitor != nil {
+            shouldStopMonitor = true
+        }
+
         if (!newConfig.isEnabled || !newConfig.autoScrollEnabled) && stateMachine.state != .idle {
             stateMachine.reset()
             pressGeneration &+= 1
@@ -82,6 +94,12 @@ public final class ScrollEngine: @unchecked Sendable {
             stopSmoothTimerLocked()
         }
         stateLock.unlock()
+
+        if shouldStartMonitor {
+            startTrackpadTapMonitor()
+        } else if shouldStopMonitor {
+            stopTrackpadTapMonitor()
+        }
 
         if shouldDeactivate {
             let cb = callbacks.onDeactivated
@@ -164,12 +182,21 @@ public final class ScrollEngine: @unchecked Sendable {
 
         thread.start()
 
+        stateLock.lock()
+        let wantsThreeFinger = config.isEnabled && config.autoScrollEnabled && config.threeFingerTapAutoScroll
+        stateLock.unlock()
+        if wantsThreeFinger {
+            startTrackpadTapMonitor()
+        }
+
         let cb = callbacks.onTapStatusChanged
         Task { @MainActor in cb(true) }
         return true
     }
 
     public func stop() {
+        stopTrackpadTapMonitor()
+
         stateLock.lock()
         let tap = eventTap
         let source = runLoopSource
@@ -798,6 +825,81 @@ public final class ScrollEngine: @unchecked Sendable {
                 scrollEvent.post(tap: .cgSessionEventTap)
             }
         }
+    }
+
+    public func triggerThreeFingerTap() {
+        let cursor = CGEvent(source: nil)?.location
+
+        var activateAnchor: (CGPoint, Bool)? = nil
+        var shouldDeactivateUI = false
+
+        stateLock.lock()
+        let currentConfig = config
+        guard currentConfig.isEnabled, currentConfig.autoScrollEnabled, currentConfig.threeFingerTapAutoScroll else {
+            stateLock.unlock()
+            return
+        }
+
+        let point = cursor ?? lastPointerPoint
+        lastPointerPoint = point
+        let isExcluded = frontmostBundleID.map { currentConfig.excludedBundleIDs.contains($0) } ?? false
+        let wasScrolling = stateMachine.state.isScrollingActive
+        let isNowActive = stateMachine.handleExternalToggle(
+            at: point,
+            config: currentConfig,
+            isAppExcluded: isExcluded
+        )
+
+        if !wasScrolling && isNowActive, let anchor = stateMachine.state.anchorPoint {
+            pressGeneration &+= 1
+            holdWorkItem?.cancel()
+            holdWorkItem = nil
+            isActiveScrollUI = true
+            startScrollTimerLocked()
+            if currentConfig.showReticle {
+                activateAnchor = (anchor, currentConfig.scrollAxes == .verticalOnly)
+            }
+        } else if wasScrolling && !isNowActive {
+            pressGeneration &+= 1
+            holdWorkItem?.cancel()
+            holdWorkItem = nil
+            stopScrollTimerLocked()
+            shouldDeactivateUI = isActiveScrollUI
+            isActiveScrollUI = false
+        }
+        stateLock.unlock()
+
+        if let (anchor, verticalOnly) = activateAnchor {
+            let cb = callbacks.onActivated
+            Task { @MainActor in cb(anchor, verticalOnly) }
+        }
+        if shouldDeactivateUI {
+            let cb = callbacks.onDeactivated
+            Task { @MainActor in cb() }
+        }
+    }
+
+    private func startTrackpadTapMonitor() {
+        stateLock.lock()
+        if tapMonitor != nil {
+            stateLock.unlock()
+            return
+        }
+        let monitor = TrackpadTapMonitor { [weak self] in
+            self?.triggerThreeFingerTap()
+        }
+        tapMonitor = monitor
+        stateLock.unlock()
+
+        _ = monitor.start()
+    }
+
+    private func stopTrackpadTapMonitor() {
+        stateLock.lock()
+        let monitor = tapMonitor
+        tapMonitor = nil
+        stateLock.unlock()
+        monitor?.stop()
     }
 
     private func postSyntheticMiddleClick(at point: CGPoint) {

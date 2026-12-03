@@ -6,13 +6,14 @@ Per-device scrolling control and Windows-style middle-click auto-scroll utility 
 
 ### Per-Device Scrolling
 - **Independent Natural Scrolling (Vertical & Horizontal)**: Enable Natural scrolling on your Trackpad while keeping Classic scrolling on your Mouse (or vice versa), with `System` / `Natural` / `Classic` modes per device that stay accurate regardless of macOS global settings.
-- **Individual HID Device Profiles**: Discovers connected mice and trackpads (e.g., Built-in Trackpad, USB/Bluetooth mice) via IOKit HID with persistent per-device profiles and automatic fallback rules.
+- **Individual HID Device Profiles**: Discovers connected mice and trackpads (automatically filtering out keyboard-only 2.4G/combo receivers until real mouse input is detected, plus a Hide/Show option) with persistent per-device profiles and automatic fallback rules.
 - **Per-Device Scroll Speed**: Tune scroll sensitivity (`0.25x–4.0x`) per device.
 - **Smooth Wheel Scrolling**: Optional 120 Hz pixel interpolation for discrete notched mouse wheels.
 
 ### Middle-Click Auto-Scroll
 - **Smart Dual Trigger**:
   - **Quick middle-click** toggles sticky auto-scroll mode (move pointer away from the anchor to scroll; click any mouse button or press `Esc` to stop).
+  - **3-finger trackpad tap** toggles sticky auto-scroll directly on your MacBook/Magic Trackpad.
   - **Hold & drag** (or hold past 220 ms) scrolls while held and stops immediately on release.
   - Configurable to **Smart (Both)**, **Click to Toggle Only**, or **Hold to Scroll Only**.
 - **Distance-Based Progressive Speed**: Scrolling starts gentle just outside the deadzone and accelerates smoothly the farther you move the pointer from the anchor.
