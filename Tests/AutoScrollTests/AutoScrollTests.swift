@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 @testable import AutoScrollCore
 
@@ -175,5 +176,48 @@ struct ScrollStateMachineTests {
         #expect(sm.handleEscapeKeyDown() == .consume)
         #expect(sm.state == .idle)
         #expect(sm.handleEscapeKeyDown() == .passThrough)
+    }
+}
+
+@Suite("Reticle Size & Settings Tests")
+struct ReticleSizeTests {
+    @Test("ReticleMetrics scales proportionally and clamps out-of-range sizes")
+    func reticleMetricsScaling() {
+        let defaultMetrics = ReticleMetrics.forDiameter(30.0)
+        #expect(defaultMetrics.diameter == 30.0)
+        #expect(defaultMetrics.radius == 15.0)
+        #expect(defaultMetrics.scale == 1.0)
+        #expect(defaultMetrics.panelSize == 40.0)
+
+        let largeMetrics = ReticleMetrics.forDiameter(60.0)
+        #expect(largeMetrics.diameter == 60.0)
+        #expect(largeMetrics.radius == 30.0)
+        #expect(largeMetrics.scale == 2.0)
+        #expect(largeMetrics.panelSize == 80.0)
+
+        #expect(ReticleMetrics.forDiameter(4.0).diameter == 16.0)
+        #expect(ReticleMetrics.forDiameter(200.0).diameter == 80.0)
+    }
+
+    @MainActor
+    @Test("AutoScrollSettings persists and resets reticleSize")
+    func settingsReticleSizePersistence() {
+        let suiteName = "com.autoscroll.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = AutoScrollSettings(defaults: defaults)
+        #expect(settings.reticleSize == 30.0)
+        #expect(settings.engineConfig.reticleSize == 30.0)
+
+        settings.reticleSize = 46.0
+        #expect(settings.engineConfig.reticleSize == 46.0)
+
+        let reloaded = AutoScrollSettings(defaults: defaults)
+        #expect(reloaded.reticleSize == 46.0)
+
+        reloaded.resetDefaults()
+        #expect(reloaded.reticleSize == 30.0)
+        #expect(reloaded.engineConfig.reticleSize == 30.0)
     }
 }

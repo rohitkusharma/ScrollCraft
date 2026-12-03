@@ -37,6 +37,7 @@ public struct EngineConfig: Sendable, Equatable {
     public var reverseDirection: Bool
     public var smartPassthrough: Bool
     public var showReticle: Bool
+    public var reticleSize: Double
     public var holdThresholdMs: Double
     public var excludedBundleIDs: Set<String>
 
@@ -50,6 +51,7 @@ public struct EngineConfig: Sendable, Equatable {
         reverseDirection: Bool = false,
         smartPassthrough: Bool = true,
         showReticle: Bool = true,
+        reticleSize: Double = 30.0,
         holdThresholdMs: Double = 220.0,
         excludedBundleIDs: Set<String> = []
     ) {
@@ -62,6 +64,7 @@ public struct EngineConfig: Sendable, Equatable {
         self.reverseDirection = reverseDirection
         self.smartPassthrough = smartPassthrough
         self.showReticle = showReticle
+        self.reticleSize = reticleSize
         self.holdThresholdMs = holdThresholdMs
         self.excludedBundleIDs = excludedBundleIDs
     }
@@ -79,6 +82,7 @@ public final class AutoScrollSettings: ObservableObject {
         static let reverseDirection = "reverseDirection"
         static let smartPassthrough = "smartPassthrough"
         static let showReticle = "showReticle"
+        static let reticleSize = "reticleSize"
         static let holdThresholdMs = "holdThresholdMs"
         static let excludedBundleIDs = "excludedBundleIDs"
     }
@@ -111,6 +115,9 @@ public final class AutoScrollSettings: ObservableObject {
     }
     @Published public var showReticle: Bool {
         didSet { defaults.set(showReticle, forKey: Keys.showReticle); notifyChange() }
+    }
+    @Published public var reticleSize: Double {
+        didSet { defaults.set(reticleSize, forKey: Keys.reticleSize); notifyChange() }
     }
     @Published public var holdThresholdMs: Double {
         didSet { defaults.set(holdThresholdMs, forKey: Keys.holdThresholdMs); notifyChange() }
@@ -175,6 +182,13 @@ public final class AutoScrollSettings: ObservableObject {
             self.showReticle = true
         }
 
+        if defaults.object(forKey: Keys.reticleSize) != nil {
+            let stored = defaults.double(forKey: Keys.reticleSize)
+            self.reticleSize = min(max(stored, 20.0), 60.0)
+        } else {
+            self.reticleSize = 30.0
+        }
+
         if defaults.object(forKey: Keys.holdThresholdMs) != nil {
             self.holdThresholdMs = defaults.double(forKey: Keys.holdThresholdMs)
         } else {
@@ -218,6 +232,7 @@ public final class AutoScrollSettings: ObservableObject {
         reverseDirection = false
         smartPassthrough = true
         showReticle = true
+        reticleSize = 30.0
         holdThresholdMs = 220.0
     }
 
@@ -232,6 +247,7 @@ public final class AutoScrollSettings: ObservableObject {
             reverseDirection: reverseDirection,
             smartPassthrough: smartPassthrough,
             showReticle: showReticle,
+            reticleSize: reticleSize,
             holdThresholdMs: holdThresholdMs,
             excludedBundleIDs: Set(excludedBundleIDs)
         )

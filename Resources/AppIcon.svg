@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <!-- Squircle background gradient -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E293B"/>
+      <stop offset="50%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#070B14"/>
+    </linearGradient>
+
+    <!-- Subtle top sheen on icon tile (radial highlight for smooth falloff) -->
+    <radialGradient id="tileSheen" cx="50%" cy="12%" r="78%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="55%" stop-color="#FFFFFF" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.0"/>
+    </radialGradient>
+
+    <!-- Cyan ambient glow behind reticle -->
+    <radialGradient id="ambientGlow" cx="50%" cy="50%" r="48%">
+      <stop offset="0%" stop-color="#22D3EE" stop-opacity="0.32"/>
+      <stop offset="55%" stop-color="#0EA5E9" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#0EA5E9" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Reticle disc surface -->
+    <radialGradient id="discGrad" cx="50%" cy="38%" r="65%">
+      <stop offset="0%" stop-color="#273549"/>
+      <stop offset="100%" stop-color="#0D131F"/>
+    </radialGradient>
+
+    <!-- Cyan arrow gradient (vertical primary scroll) -->
+    <linearGradient id="cyanGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#67E8F9"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+
+    <!-- Soft drop shadow for tile & disc -->
+    <filter id="tileShadow" x="-12%" y="-12%" width="124%" height="128%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+    <filter id="discShadow" x="-20%" y="-20%" width="140%" height="145%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#000000" flood-opacity="0.55"/>
+    </filter>
+    <filter id="cyanGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="0" stdDeviation="10" flood-color="#22D3EE" flood-opacity="0.65"/>
+    </filter>
+  </defs>
+
+  <!-- macOS Rounded Icon Tile -->
+  <g filter="url(#tileShadow)">
+    <rect x="100" y="100" width="824" height="824" rx="185" ry="185" fill="url(#bgGrad)"/>
+    <rect x="100" y="100" width="824" height="824" rx="185" ry="185" fill="url(#tileSheen)"/>
+    <rect x="102" y="102" width="820" height="820" rx="183" ry="183" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="4"/>
+  </g>
+
+  <!-- Ambient Glow -->
+  <circle cx="512" cy="512" r="360" fill="url(#ambientGlow)"/>
+
+  <!-- Outer subtle scroll-field ring -->
+  <circle cx="512" cy="512" r="312" fill="none" stroke="#38BDF8" stroke-opacity="0.22" stroke-width="4" stroke-dasharray="14 14"/>
+
+  <!-- Main Origin Reticle Disc -->
+  <g filter="url(#discShadow)">
+    <circle cx="512" cy="512" r="244" fill="url(#discGrad)"/>
+    <circle cx="512" cy="512" r="241" fill="none" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="6"/>
+  </g>
+
+  <!-- Inner subtle deadzone ring -->
+  <circle cx="512" cy="512" r="88" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="3"/>
+
+  <!-- Center Anchor / Middle-Click Scroll Wheel Pill -->
+  <rect x="484" y="458" width="56" height="108" rx="28" ry="28" fill="#0F172A" stroke="#E2E8F0" stroke-opacity="0.85" stroke-width="6"/>
+  <circle cx="512" cy="512" r="14" fill="#FFFFFF"/>
+
+  <!-- Vertical Directional Arrows (Primary Cyan Glow) -->
+  <g filter="url(#cyanGlow)">
+    <!-- Up Arrow -->
+    <path d="M512 318 L558 386 L466 386 Z" fill="url(#cyanGrad)"/>
+    <!-- Down Arrow -->
+    <path d="M512 706 L558 638 L466 638 Z" fill="url(#cyanGrad)"/>
+  </g>
+
+  <!-- Horizontal Directional Arrows (Omnidirectional Silver-Cyan) -->
+  <!-- Left Arrow -->
+  <path d="M318 512 L386 466 L386 558 Z" fill="#E2E8F0" fill-opacity="0.82"/>
+  <!-- Right Arrow -->
+  <path d="M706 512 L638 466 L638 558 Z" fill="#E2E8F0" fill-opacity="0.82"/>
+</svg>

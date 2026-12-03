@@ -2,13 +2,35 @@ import AppKit
 import CoreGraphics
 import Foundation
 
+public struct ReticleMetrics: Sendable, Equatable {
+    public let diameter: CGFloat
+    public let radius: CGFloat
+    public let scale: CGFloat
+    public let panelSize: CGFloat
+
+    public static func forDiameter(_ diameter: Double) -> ReticleMetrics {
+        let clamped = CGFloat(min(max(diameter, 16.0), 80.0))
+        let radius = clamped / 2.0
+        let scale = radius / 15.0
+        let shadowPadding = ceil(max(10.0, 10.0 * scale))
+        let panelSize = ceil(clamped + shadowPadding)
+        return ReticleMetrics(
+            diameter: clamped,
+            radius: radius,
+            scale: scale,
+            panelSize: panelSize
+        )
+    }
+}
+
 @MainActor
 public final class ReticleWindowController {
     private let panel: NSPanel
     private let reticleView: ReticleView
 
-    public init() {
-        let size: CGFloat = 40
+    public init(reticleSize: Double = 30.0) {
+        let metrics = ReticleMetrics.forDiameter(reticleSize)
+        let size = metrics.panelSize
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: size, height: size),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -24,10 +46,31 @@ public final class ReticleWindowController {
         panel.hidesOnDeactivate = false
 
         let view = ReticleView(frame: NSRect(x: 0, y: 0, width: size, height: size))
+        view.metrics = metrics
         panel.contentView = view
 
         self.panel = panel
         self.reticleView = view
+    }
+
+    public func updateSize(_ diameter: Double) {
+        let metrics = ReticleMetrics.forDiameter(diameter)
+        guard reticleView.metrics != metrics else { return }
+
+        reticleView.metrics = metrics
+        let newSize = NSSize(width: metrics.panelSize, height: metrics.panelSize)
+        if panel.isVisible {
+            let oldFrame = panel.frame
+            let newOrigin = CGPoint(
+                x: round(oldFrame.midX - newSize.width / 2.0),
+                y: round(oldFrame.midY - newSize.height / 2.0)
+            )
+            panel.setFrame(NSRect(origin: newOrigin, size: newSize), display: true)
+        } else {
+            panel.setContentSize(newSize)
+        }
+        reticleView.frame = NSRect(origin: .zero, size: newSize)
+        reticleView.needsDisplay = true
     }
 
     public func show(atQuartzPoint point: CGPoint, verticalOnly: Bool) {
@@ -71,6 +114,7 @@ public final class ReticleWindowController {
 private final class ReticleView: NSView {
     var direction: ReticleDirection = .idle
     var verticalOnly: Bool = false
+    var metrics: ReticleMetrics = .forDiameter(30.0)
 
     override var isOpaque: Bool { false }
 
@@ -79,7 +123,8 @@ private final class ReticleView: NSView {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
 
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
-        let radius: CGFloat = 15.0
+        let radius = metrics.radius
+        let scale = metrics.scale
         let circleRect = CGRect(
             x: center.x - radius,
             y: center.y - radius,
@@ -90,8 +135,8 @@ private final class ReticleView: NSView {
         // Outer soft drop shadow + dark translucent disc
         ctx.saveGState()
         ctx.setShadow(
-            offset: CGSize(width: 0, height: -1.5),
-            blur: 4.0,
+            offset: CGSize(width: 0, height: -1.5 * scale),
+            blur: 4.0 * scale,
             color: NSColor.black.withAlphaComponent(0.38).cgColor
         )
         ctx.setFillColor(NSColor(calibratedWhite: 0.10, alpha: 0.86).cgColor)
@@ -99,12 +144,13 @@ private final class ReticleView: NSView {
         ctx.restoreGState()
 
         // Crisp subtle rim
+        let strokeWidth = max(1.0, 1.0 * scale)
         ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.42).cgColor)
-        ctx.setLineWidth(1.0)
-        ctx.strokeEllipse(in: circleRect.insetBy(dx: 0.5, dy: 0.5))
+        ctx.setLineWidth(strokeWidth)
+        ctx.strokeEllipse(in: circleRect.insetBy(dx: strokeWidth / 2.0, dy: strokeWidth / 2.0))
 
         // Center anchor dot
-        let dotRadius: CGFloat = 2.3
+        let dotRadius: CGFloat = 2.3 * scale
         let dotRect = CGRect(
             x: center.x - dotRadius,
             y: center.y - dotRadius,
@@ -120,22 +166,22 @@ private final class ReticleView: NSView {
         let leftActive = (direction == .left || direction == .upLeft || direction == .downLeft)
         let rightActive = (direction == .right || direction == .upRight || direction == .downRight)
 
-        drawArrow(ctx: ctx, center: center, angle: .pi / 2, active: upActive)
-        drawArrow(ctx: ctx, center: center, angle: -.pi / 2, active: downActive)
+        drawArrow(ctx: ctx, center: center, angle: .pi / 2, scale: scale, active: upActive)
+        drawArrow(ctx: ctx, center: center, angle: -.pi / 2, scale: scale, active: downActive)
         if !verticalOnly {
-            drawArrow(ctx: ctx, center: center, angle: .pi, active: leftActive)
-            drawArrow(ctx: ctx, center: center, angle: 0, active: rightActive)
+            drawArrow(ctx: ctx, center: center, angle: .pi, scale: scale, active: leftActive)
+            drawArrow(ctx: ctx, center: center, angle: 0, scale: scale, active: rightActive)
         }
     }
 
-    private func drawArrow(ctx: CGContext, center: CGPoint, angle: CGFloat, active: Bool) {
+    private func drawArrow(ctx: CGContext, center: CGPoint, angle: CGFloat, scale: CGFloat, active: Bool) {
         ctx.saveGState()
         ctx.translateBy(x: center.x, y: center.y)
         ctx.rotate(by: angle)
 
-        let tipX: CGFloat = 11.4
-        let baseX: CGFloat = 7.4
-        let halfWidth: CGFloat = 3.1
+        let tipX: CGFloat = 11.4 * scale
+        let baseX: CGFloat = 7.4 * scale
+        let halfWidth: CGFloat = 3.1 * scale
 
         let path = CGMutablePath()
         path.move(to: CGPoint(x: tipX, y: 0))

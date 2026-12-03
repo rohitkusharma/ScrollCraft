@@ -22,7 +22,7 @@ public final class AppCoordinator: ObservableObject {
 
     public init() {
         let settings = AutoScrollSettings()
-        let reticle = ReticleWindowController()
+        let reticle = ReticleWindowController(reticleSize: settings.reticleSize)
         self.settings = settings
         self.reticleController = reticle
         self.isAccessibilityGranted = AccessibilityInspector.isTrusted(promptIfNeeded: false)
@@ -49,6 +49,7 @@ public final class AppCoordinator: ObservableObject {
         weakSelf = self
 
         settings.onConfigChanged = { [weak self] newConfig in
+            self?.reticleController.updateSize(newConfig.reticleSize)
             self?.engine.updateConfig(newConfig)
         }
 

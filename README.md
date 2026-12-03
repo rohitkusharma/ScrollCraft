@@ -10,10 +10,10 @@ Windows-style middle-click auto-scroll utility for macOS, built with Swift, AppK
   - Configurable to **Smart (Both)**, **Click to Toggle Only**, or **Hold to Scroll Only**.
 - **Distance-Based Progressive Speed**: Scrolling starts gentle just outside the deadzone and accelerates smoothly the farther you move the pointer from the anchor.
 - **Omnidirectional**: Supports both vertical and horizontal scrolling with a soft per-axis deadzone (plus a Vertical-Only option).
-- **Floating Origin Reticle**: Non-activating translucent circle at the anchor point with directional indicators.
+- **Floating Origin Reticle**: Non-activating translucent circle at the anchor point with directional indicators and adjustable size (`20–60 px`).
 - **Smart Link & Tab Passthrough**: Uses macOS Accessibility to let quick middle-clicks on links (`AXLink`) and browser tabs (`AXTab`) pass through so opening links in new tabs or closing tabs keeps working naturally.
 - **App Exclusions**: Per-app exclusion list (e.g., Blender, Fusion 360) plus one-click exclusion of your last active app from the menu bar popover.
-- **Menu Bar Utility**: Runs cleanly in the menu bar (`LSUIElement`) with speed, deadzone, acceleration curve, direction reversal, and launch-at-login controls.
+- **Menu Bar Utility**: Runs cleanly in the menu bar (`LSUIElement`) with speed, deadzone, reticle size, acceleration curve, direction reversal, and launch-at-login controls.
 
 ## Build & Package
 
