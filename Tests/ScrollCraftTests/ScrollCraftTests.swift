@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 import Testing
-@testable import AutoScrollCore
+@testable import ScrollCraftCore
 
 @Suite("ScrollMath Tests")
 struct ScrollMathTests {
@@ -200,25 +200,104 @@ struct ReticleSizeTests {
     }
 
     @MainActor
-    @Test("AutoScrollSettings persists and resets reticleSize")
+    @Test("ScrollCraftSettings persists and resets reticleSize")
     func settingsReticleSizePersistence() {
-        let suiteName = "com.autoscroll.tests.\(UUID().uuidString)"
+        let suiteName = "com.scrollcraft.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
-        let settings = AutoScrollSettings(defaults: defaults)
+        let settings = ScrollCraftSettings(defaults: defaults)
         #expect(settings.reticleSize == 30.0)
         #expect(settings.engineConfig.reticleSize == 30.0)
 
         settings.reticleSize = 46.0
         #expect(settings.engineConfig.reticleSize == 46.0)
 
-        let reloaded = AutoScrollSettings(defaults: defaults)
+        let reloaded = ScrollCraftSettings(defaults: defaults)
         #expect(reloaded.reticleSize == 46.0)
 
         reloaded.resetDefaults()
         #expect(reloaded.reticleSize == 30.0)
         #expect(reloaded.engineConfig.reticleSize == 30.0)
+    }
+
+    @Test("ScrollDirectionMath computes inversion correctly against macOS natural setting")
+    func scrollDirectionMath() {
+        #expect(ScrollDirectionMath.shouldFlip(mode: .system, systemNatural: true) == false)
+        #expect(ScrollDirectionMath.shouldFlip(mode: .system, systemNatural: false) == false)
+
+        #expect(ScrollDirectionMath.shouldFlip(mode: .natural, systemNatural: true) == false)
+        #expect(ScrollDirectionMath.shouldFlip(mode: .natural, systemNatural: false) == true)
+
+        #expect(ScrollDirectionMath.shouldFlip(mode: .classic, systemNatural: true) == true)
+        #expect(ScrollDirectionMath.shouldFlip(mode: .classic, systemNatural: false) == false)
+    }
+
+    @Test("ScrollDeltaValues transforms direction, speed, and preserves non-zero integer ticks")
+    func scrollDeltaTransform() {
+        let raw = ScrollDeltaValues(
+            deltaY: 1,
+            deltaX: -2,
+            fixedY: 0.5,
+            fixedX: -1.0,
+            pointY: 10,
+            pointX: -20,
+            accelY: 10.0,
+            accelX: -20.0,
+            rawY: 10.0,
+            rawX: -20.0
+        )
+
+        let flipped = raw.transformed(flipY: true, flipX: false, speed: 1.5)
+        #expect(flipped.deltaY == -2)
+        #expect(flipped.deltaX == -3)
+        #expect(flipped.fixedY == -0.75)
+        #expect(flipped.fixedX == -1.5)
+        #expect(flipped.pointY == -15)
+        #expect(flipped.pointX == -30)
+        #expect(flipped.accelY == -15.0)
+        #expect(flipped.rawY == -15.0)
+
+        let gentle = raw.transformed(flipY: true, flipX: false, speed: 0.25)
+        #expect(gentle.deltaY == -1)
+    }
+
+    @MainActor
+    @Test("ScrollCraftSettings persists per-device scroll profiles and resets defaults")
+    func deviceProfilePersistence() {
+        let suiteName = "com.scrollcraft.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let mouse = InputDeviceInfo(
+            id: InputDeviceInfo.stableID(name: "Dell Wireless Device", kind: .mouse, vendorID: 1226, productID: 189, isBuiltIn: false),
+            name: "Dell Wireless Device",
+            kind: .mouse,
+            transport: "USB",
+            vendorID: 1226,
+            productID: 189,
+            isBuiltIn: false
+        )
+        let trackpadID = InputDeviceInfo.stableID(name: "Built-in Trackpad", kind: .trackpad, vendorID: -1, productID: -1, isBuiltIn: true)
+        #expect(trackpadID == "builtin:trackpad")
+
+        let settings = ScrollCraftSettings(defaults: defaults)
+        var profile = settings.profile(for: mouse)
+        #expect(profile.verticalDirection == .classic)
+        profile.verticalDirection = .natural
+        profile.speedMultiplier = 1.75
+        profile.smoothScrolling = true
+        settings.updateProfile(profile)
+
+        let reloaded = ScrollCraftSettings(defaults: defaults)
+        let saved = reloaded.profile(for: mouse)
+        #expect(saved.verticalDirection == .natural)
+        #expect(saved.speedMultiplier == 1.75)
+        #expect(saved.smoothScrolling == true)
+
+        reloaded.resetDefaults()
+        #expect(reloaded.profile(for: mouse).verticalDirection == .classic)
+        #expect(reloaded.profile(for: mouse).smoothScrolling == false)
     }
 
     @Test("InstalledAppDiscovery finds and sorts app bundles while filtering excluded ID")

@@ -8,7 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
-struct AutoScrollApp: App {
+struct ScrollCraftApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var coordinator = AppCoordinator()
 
@@ -17,7 +17,7 @@ struct AutoScrollApp: App {
             MenuBarView(coordinator: coordinator, settings: coordinator.settings)
         } label: {
             Image(systemName: menuBarSymbolName)
-                .accessibilityLabel("AutoScroll")
+                .accessibilityLabel("ScrollCraft")
         }
         .menuBarExtraStyle(.window)
     }

@@ -2,33 +2,34 @@
 import PackageDescription
 
 let package = Package(
-    name: "AutoScroll",
+    name: "ScrollCraft",
     platforms: [
         .macOS(.v14)
     ],
     products: [
-        .executable(name: "AutoScroll", targets: ["AutoScroll"])
+        .executable(name: "ScrollCraft", targets: ["ScrollCraft"])
     ],
     targets: [
         .target(
-            name: "AutoScrollCore",
-            path: "Sources/AutoScrollCore",
+            name: "ScrollCraftCore",
+            path: "Sources/ScrollCraftCore",
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("CoreGraphics"),
                 .linkedFramework("ApplicationServices"),
+                .linkedFramework("IOKit"),
                 .linkedFramework("ServiceManagement")
             ]
         ),
         .executableTarget(
-            name: "AutoScroll",
-            dependencies: ["AutoScrollCore"],
-            path: "Sources/AutoScroll"
+            name: "ScrollCraft",
+            dependencies: ["ScrollCraftCore"],
+            path: "Sources/ScrollCraft"
         ),
         .testTarget(
-            name: "AutoScrollTests",
-            dependencies: ["AutoScrollCore"],
-            path: "Tests/AutoScrollTests"
+            name: "ScrollCraftTests",
+            dependencies: ["ScrollCraftCore"],
+            path: "Tests/ScrollCraftTests"
         )
     ]
 )

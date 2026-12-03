@@ -22,45 +22,54 @@ public struct EngineCallbacks: Sendable {
 }
 
 public final class ScrollEngine: @unchecked Sendable {
-    private static let syntheticTag: Int64 = 0x41534352 // "ASCR"
+    private static let syntheticTag: Int64 = 0x53435246 // "SCRF"
 
     private let stateLock = NSLock()
     private let stateMachine = ScrollStateMachine()
     private var config: EngineConfig
     private let callbacks: EngineCallbacks
+    private let hidTracker: HIDDeviceTracker
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var tapRunLoop: CFRunLoop?
     private var tapThread: Thread?
 
-    private let timerQueue = DispatchQueue(label: "com.autoscroll.timer", qos: .userInteractive)
-    private let axQueue = DispatchQueue(label: "com.autoscroll.ax", qos: .userInteractive)
+    private let timerQueue = DispatchQueue(label: "com.scrollcraft.timer", qos: .userInteractive)
+    private let axQueue = DispatchQueue(label: "com.scrollcraft.ax", qos: .userInteractive)
     private let eventSource = CGEventSource(stateID: .hidSystemState)
 
     private var scrollTimer: DispatchSourceTimer?
+    private var smoothTimer: DispatchSourceTimer?
     private var holdWorkItem: DispatchWorkItem?
     private var pendingAXGroup: DispatchGroup?
     private var pressGeneration: UInt64 = 0
 
     private var accumX: Double = 0
     private var accumY: Double = 0
+    private var smoothAccumX: Double = 0
+    private var smoothAccumY: Double = 0
     private var lastTickNs: UInt64 = 0
     private var lastPointerPoint: CGPoint = .zero
     private var lastReportedDirection: ReticleDirection = .idle
     private var frontmostBundleID: String?
     private var isActiveScrollUI = false
 
-    public init(config: EngineConfig, callbacks: EngineCallbacks) {
+    public init(
+        config: EngineConfig,
+        callbacks: EngineCallbacks,
+        hidTracker: HIDDeviceTracker = HIDDeviceTracker()
+    ) {
         self.config = config
         self.callbacks = callbacks
+        self.hidTracker = hidTracker
     }
 
     public func updateConfig(_ newConfig: EngineConfig) {
         var shouldDeactivate = false
         stateLock.lock()
         self.config = newConfig
-        if !newConfig.isEnabled && stateMachine.state != .idle {
+        if (!newConfig.isEnabled || !newConfig.autoScrollEnabled) && stateMachine.state != .idle {
             stateMachine.reset()
             pressGeneration &+= 1
             holdWorkItem?.cancel()
@@ -68,6 +77,9 @@ public final class ScrollEngine: @unchecked Sendable {
             stopScrollTimerLocked()
             shouldDeactivate = isActiveScrollUI
             isActiveScrollUI = false
+        }
+        if !newConfig.isEnabled || !newConfig.perDeviceScrollEnabled {
+            stopSmoothTimerLocked()
         }
         stateLock.unlock()
 
@@ -101,6 +113,7 @@ public final class ScrollEngine: @unchecked Sendable {
             (1 << CGEventType.leftMouseDragged.rawValue) |
             (1 << CGEventType.rightMouseDragged.rawValue) |
             (1 << CGEventType.otherMouseDragged.rawValue) |
+            (1 << CGEventType.scrollWheel.rawValue) |
             (1 << CGEventType.keyDown.rawValue)
 
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
@@ -142,7 +155,7 @@ public final class ScrollEngine: @unchecked Sendable {
             CGEvent.tapEnable(tap: box.tap, enable: true)
             CFRunLoopRun()
         }
-        thread.name = "com.autoscroll.eventtap"
+        thread.name = "com.scrollcraft.eventtap"
         thread.qualityOfService = .userInteractive
 
         stateLock.lock()
@@ -170,6 +183,7 @@ public final class ScrollEngine: @unchecked Sendable {
         holdWorkItem?.cancel()
         holdWorkItem = nil
         stopScrollTimerLocked()
+        stopSmoothTimerLocked()
         let wasActive = isActiveScrollUI
         isActiveScrollUI = false
         stateLock.unlock()
@@ -213,6 +227,9 @@ public final class ScrollEngine: @unchecked Sendable {
         switch type {
         case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
             return handlePointerMove(event: event)
+
+        case .scrollWheel:
+            return handleScrollWheel(event: event)
 
         case .otherMouseDown:
             if event.getIntegerValueField(.mouseEventButtonNumber) == 2 {
@@ -291,6 +308,10 @@ public final class ScrollEngine: @unchecked Sendable {
         stateLock.lock()
         lastPointerPoint = point
         let currentConfig = config
+        guard currentConfig.isEnabled && currentConfig.autoScrollEnabled else {
+            stateLock.unlock()
+            return Unmanaged.passUnretained(event)
+        }
         let isExcluded = frontmostBundleID.map { currentConfig.excludedBundleIDs.contains($0) } ?? false
         let wasScrolling = stateMachine.state.isScrollingActive
 
@@ -550,6 +571,161 @@ public final class ScrollEngine: @unchecked Sendable {
         accumY = 0
         lastTickNs = 0
         lastReportedDirection = .idle
+    }
+
+    private func handleScrollWheel(event: CGEvent) -> Unmanaged<CGEvent>? {
+        stateLock.lock()
+        let cfg = config
+        stateLock.unlock()
+
+        guard cfg.isEnabled && cfg.perDeviceScrollEnabled else {
+            return Unmanaged.passUnretained(event)
+        }
+
+        let isContinuous = event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
+        let scrollPhase = event.getIntegerValueField(.scrollWheelEventScrollPhase)
+        let momentumPhase = event.getIntegerValueField(.scrollWheelEventMomentumPhase)
+        let hasPhase = (scrollPhase != 0 || momentumPhase != 0)
+
+        let nowNs = DispatchTime.now().uptimeNanoseconds
+        let resolved = hidTracker.resolveDevice(isContinuous: isContinuous, hasPhase: hasPhase, nowNs: nowNs)
+
+        let profile: DeviceScrollProfile
+        if let deviceID = resolved.deviceID, let saved = cfg.deviceProfiles[deviceID] {
+            profile = saved
+        } else if let deviceID = resolved.deviceID {
+            profile = DeviceScrollProfile(
+                id: deviceID,
+                deviceName: resolved.kind.displayName,
+                kind: resolved.kind,
+                verticalDirection: resolved.kind == .trackpad ? .natural : .classic
+            )
+        } else {
+            profile = (resolved.kind == .trackpad) ? cfg.trackpadFallbackProfile : cfg.mouseFallbackProfile
+        }
+
+        let flipY = ScrollDirectionMath.shouldFlip(
+            mode: profile.verticalDirection,
+            systemNatural: cfg.systemNaturalScrolling
+        )
+        let flipX = ScrollDirectionMath.shouldFlip(
+            mode: profile.horizontalDirection,
+            systemNatural: cfg.systemNaturalScrolling
+        )
+        let speed = profile.speedMultiplier
+
+        if profile.smoothScrolling && !isContinuous && !hasPhase {
+            let deltaY = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
+            let deltaX = event.getIntegerValueField(.scrollWheelEventDeltaAxis2)
+            if deltaY != 0 || deltaX != 0 {
+                let pixelsPerNotch = 36.0 * min(max(speed, 0.1), 5.0)
+                let addY = Double(deltaY) * (flipY ? -1.0 : 1.0) * pixelsPerNotch
+                let addX = Double(deltaX) * (flipX ? -1.0 : 1.0) * pixelsPerNotch
+                enqueueSmoothScroll(dx: addX, dy: addY)
+                return nil
+            }
+        }
+
+        if !flipY && !flipX && abs(speed - 1.0) < 0.001 {
+            return Unmanaged.passUnretained(event)
+        }
+
+        let raw = ScrollDeltaValues(
+            deltaY: event.getIntegerValueField(.scrollWheelEventDeltaAxis1),
+            deltaX: event.getIntegerValueField(.scrollWheelEventDeltaAxis2),
+            fixedY: event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1),
+            fixedX: event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2),
+            pointY: event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1),
+            pointX: event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2),
+            accelY: event.getDoubleValueField(.scrollWheelEventAcceleratedDeltaAxis1),
+            accelX: event.getDoubleValueField(.scrollWheelEventAcceleratedDeltaAxis2),
+            rawY: event.getDoubleValueField(.scrollWheelEventRawDeltaAxis1),
+            rawX: event.getDoubleValueField(.scrollWheelEventRawDeltaAxis2)
+        )
+        let out = raw.transformed(flipY: flipY, flipX: flipX, speed: speed)
+
+        // Write integer DeltaAxis before FixedPt/PointDelta so CoreGraphics preserves fine deltas.
+        event.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: out.deltaY)
+        event.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: out.deltaX)
+        event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: out.fixedY)
+        event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: out.fixedX)
+        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: out.pointY)
+        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: out.pointX)
+        event.setDoubleValueField(.scrollWheelEventAcceleratedDeltaAxis1, value: out.accelY)
+        event.setDoubleValueField(.scrollWheelEventAcceleratedDeltaAxis2, value: out.accelX)
+        event.setDoubleValueField(.scrollWheelEventRawDeltaAxis1, value: out.rawY)
+        event.setDoubleValueField(.scrollWheelEventRawDeltaAxis2, value: out.rawX)
+
+        return Unmanaged.passUnretained(event)
+    }
+
+    private func enqueueSmoothScroll(dx: Double, dy: Double) {
+        stateLock.lock()
+        smoothAccumX += dx
+        smoothAccumY += dy
+        ensureSmoothTimerLocked()
+        stateLock.unlock()
+    }
+
+    private func ensureSmoothTimerLocked() {
+        guard smoothTimer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: timerQueue)
+        timer.schedule(
+            deadline: .now() + .nanoseconds(8_333_333),
+            repeating: .nanoseconds(8_333_333),
+            leeway: .nanoseconds(500_000)
+        )
+        timer.setEventHandler { [weak self] in
+            self?.smoothTick()
+        }
+        smoothTimer = timer
+        timer.resume()
+    }
+
+    private func stopSmoothTimerLocked() {
+        smoothTimer?.cancel()
+        smoothTimer = nil
+        smoothAccumX = 0
+        smoothAccumY = 0
+    }
+
+    private func smoothTick() {
+        stateLock.lock()
+        let remX = smoothAccumX
+        let remY = smoothAccumY
+        if abs(remX) < 0.25 && abs(remY) < 0.25 {
+            stopSmoothTimerLocked()
+            stateLock.unlock()
+            return
+        }
+
+        let factor = 0.26
+        var stepX = Int32((remX * factor).rounded())
+        var stepY = Int32((remY * factor).rounded())
+        if stepX == 0 && abs(remX) >= 0.25 {
+            stepX = remX > 0 ? 1 : -1
+        }
+        if stepY == 0 && abs(remY) >= 0.25 {
+            stepY = remY > 0 ? 1 : -1
+        }
+
+        smoothAccumX -= Double(stepX)
+        smoothAccumY -= Double(stepY)
+        stateLock.unlock()
+
+        if stepX != 0 || stepY != 0 {
+            if let scrollEvent = CGEvent(
+                scrollWheelEvent2Source: eventSource,
+                units: .pixel,
+                wheelCount: 2,
+                wheel1: stepY,
+                wheel2: stepX,
+                wheel3: 0
+            ) {
+                scrollEvent.setIntegerValueField(.eventSourceUserData, value: Self.syntheticTag)
+                scrollEvent.post(tap: .cgSessionEventTap)
+            }
+        }
     }
 
     private func scrollTick() {

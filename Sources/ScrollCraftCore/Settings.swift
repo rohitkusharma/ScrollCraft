@@ -29,6 +29,9 @@ public enum ScrollAxes: String, CaseIterable, Codable, Sendable {
 
 public struct EngineConfig: Sendable, Equatable {
     public var isEnabled: Bool
+    public var autoScrollEnabled: Bool
+    public var perDeviceScrollEnabled: Bool
+    public var systemNaturalScrolling: Bool
     public var triggerMode: TriggerMode
     public var scrollAxes: ScrollAxes
     public var deadzoneRadius: Double
@@ -40,9 +43,15 @@ public struct EngineConfig: Sendable, Equatable {
     public var reticleSize: Double
     public var holdThresholdMs: Double
     public var excludedBundleIDs: Set<String>
+    public var deviceProfiles: [String: DeviceScrollProfile]
+    public var trackpadFallbackProfile: DeviceScrollProfile
+    public var mouseFallbackProfile: DeviceScrollProfile
 
     public init(
         isEnabled: Bool = true,
+        autoScrollEnabled: Bool = true,
+        perDeviceScrollEnabled: Bool = true,
+        systemNaturalScrolling: Bool = true,
         triggerMode: TriggerMode = .both,
         scrollAxes: ScrollAxes = .omnidirectional,
         deadzoneRadius: Double = 14.0,
@@ -53,9 +62,15 @@ public struct EngineConfig: Sendable, Equatable {
         showReticle: Bool = true,
         reticleSize: Double = 30.0,
         holdThresholdMs: Double = 220.0,
-        excludedBundleIDs: Set<String> = []
+        excludedBundleIDs: Set<String> = [],
+        deviceProfiles: [String: DeviceScrollProfile] = [:],
+        trackpadFallbackProfile: DeviceScrollProfile = .defaultTrackpadFallback(),
+        mouseFallbackProfile: DeviceScrollProfile = .defaultMouseFallback()
     ) {
         self.isEnabled = isEnabled
+        self.autoScrollEnabled = autoScrollEnabled
+        self.perDeviceScrollEnabled = perDeviceScrollEnabled
+        self.systemNaturalScrolling = systemNaturalScrolling
         self.triggerMode = triggerMode
         self.scrollAxes = scrollAxes
         self.deadzoneRadius = deadzoneRadius
@@ -67,13 +82,18 @@ public struct EngineConfig: Sendable, Equatable {
         self.reticleSize = reticleSize
         self.holdThresholdMs = holdThresholdMs
         self.excludedBundleIDs = excludedBundleIDs
+        self.deviceProfiles = deviceProfiles
+        self.trackpadFallbackProfile = trackpadFallbackProfile
+        self.mouseFallbackProfile = mouseFallbackProfile
     }
 }
 
 @MainActor
-public final class AutoScrollSettings: ObservableObject {
+public final class ScrollCraftSettings: ObservableObject {
     private enum Keys {
         static let isEnabled = "isEnabled"
+        static let autoScrollEnabled = "autoScrollEnabled"
+        static let perDeviceScrollEnabled = "perDeviceScrollEnabled"
         static let triggerMode = "triggerMode"
         static let scrollAxes = "scrollAxes"
         static let deadzoneRadius = "deadzoneRadius"
@@ -85,12 +105,25 @@ public final class AutoScrollSettings: ObservableObject {
         static let reticleSize = "reticleSize"
         static let holdThresholdMs = "holdThresholdMs"
         static let excludedBundleIDs = "excludedBundleIDs"
+        static let deviceProfiles = "deviceProfiles"
+        static let trackpadFallbackProfile = "trackpadFallbackProfile"
+        static let mouseFallbackProfile = "mouseFallbackProfile"
     }
 
     private let defaults: UserDefaults
+    nonisolated(unsafe) private var naturalScrollObserver: NSObjectProtocol?
 
     @Published public var isEnabled: Bool {
         didSet { defaults.set(isEnabled, forKey: Keys.isEnabled); notifyChange() }
+    }
+    @Published public var autoScrollEnabled: Bool {
+        didSet { defaults.set(autoScrollEnabled, forKey: Keys.autoScrollEnabled); notifyChange() }
+    }
+    @Published public var perDeviceScrollEnabled: Bool {
+        didSet { defaults.set(perDeviceScrollEnabled, forKey: Keys.perDeviceScrollEnabled); notifyChange() }
+    }
+    @Published public var systemNaturalScrolling: Bool {
+        didSet { notifyChange() }
     }
     @Published public var triggerMode: TriggerMode {
         didSet { defaults.set(triggerMode.rawValue, forKey: Keys.triggerMode); notifyChange() }
@@ -125,6 +158,15 @@ public final class AutoScrollSettings: ObservableObject {
     @Published public var excludedBundleIDs: [String] {
         didSet { defaults.set(excludedBundleIDs, forKey: Keys.excludedBundleIDs); notifyChange() }
     }
+    @Published public var deviceProfiles: [String: DeviceScrollProfile] {
+        didSet { saveCodable(deviceProfiles, forKey: Keys.deviceProfiles); notifyChange() }
+    }
+    @Published public var trackpadFallbackProfile: DeviceScrollProfile {
+        didSet { saveCodable(trackpadFallbackProfile, forKey: Keys.trackpadFallbackProfile); notifyChange() }
+    }
+    @Published public var mouseFallbackProfile: DeviceScrollProfile {
+        didSet { saveCodable(mouseFallbackProfile, forKey: Keys.mouseFallbackProfile); notifyChange() }
+    }
     @Published public var launchAtLogin: Bool = false
 
     public var onConfigChanged: ((EngineConfig) -> Void)?
@@ -137,6 +179,20 @@ public final class AutoScrollSettings: ObservableObject {
         } else {
             self.isEnabled = true
         }
+
+        if defaults.object(forKey: Keys.autoScrollEnabled) != nil {
+            self.autoScrollEnabled = defaults.bool(forKey: Keys.autoScrollEnabled)
+        } else {
+            self.autoScrollEnabled = true
+        }
+
+        if defaults.object(forKey: Keys.perDeviceScrollEnabled) != nil {
+            self.perDeviceScrollEnabled = defaults.bool(forKey: Keys.perDeviceScrollEnabled)
+        } else {
+            self.perDeviceScrollEnabled = true
+        }
+
+        self.systemNaturalScrolling = SystemScrollPreferences.isNaturalScrollingEnabled()
 
         if let raw = defaults.string(forKey: Keys.triggerMode), let mode = TriggerMode(rawValue: raw) {
             self.triggerMode = mode
@@ -200,8 +256,73 @@ public final class AutoScrollSettings: ObservableObject {
             "com.autodesk.fusion360"
         ]
 
+        self.deviceProfiles = Self.loadCodable([String: DeviceScrollProfile].self, from: defaults, key: Keys.deviceProfiles) ?? [:]
+        self.trackpadFallbackProfile = Self.loadCodable(DeviceScrollProfile.self, from: defaults, key: Keys.trackpadFallbackProfile)
+            ?? .defaultTrackpadFallback()
+        self.mouseFallbackProfile = Self.loadCodable(DeviceScrollProfile.self, from: defaults, key: Keys.mouseFallbackProfile)
+            ?? .defaultMouseFallback()
+
         if Bundle.main.bundleURL.pathExtension == "app" {
             self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        }
+
+        naturalScrollObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("AppleSwipeScrollDirectionDidChange"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshSystemNaturalScrolling()
+            }
+        }
+    }
+
+    deinit {
+        if let naturalScrollObserver {
+            DistributedNotificationCenter.default().removeObserver(naturalScrollObserver)
+        }
+    }
+
+    public func refreshSystemNaturalScrolling() {
+        let current = SystemScrollPreferences.isNaturalScrollingEnabled()
+        if systemNaturalScrolling != current {
+            systemNaturalScrolling = current
+        }
+    }
+
+    public func profile(for device: InputDeviceInfo) -> DeviceScrollProfile {
+        if let existing = deviceProfiles[device.id] {
+            return existing
+        }
+        return DeviceScrollProfile.defaultProfile(for: device)
+    }
+
+    public func updateProfile(_ profile: DeviceScrollProfile) {
+        if profile.id == DeviceScrollProfile.defaultTrackpadFallback().id {
+            trackpadFallbackProfile = profile
+        } else if profile.id == DeviceScrollProfile.defaultMouseFallback().id {
+            mouseFallbackProfile = profile
+        } else {
+            deviceProfiles[profile.id] = profile
+        }
+    }
+
+    public func resetProfile(forID id: String, kind: DeviceKind, name: String) {
+        if id == DeviceScrollProfile.defaultTrackpadFallback().id {
+            trackpadFallbackProfile = .defaultTrackpadFallback()
+        } else if id == DeviceScrollProfile.defaultMouseFallback().id {
+            mouseFallbackProfile = .defaultMouseFallback()
+        } else {
+            let info = InputDeviceInfo(
+                id: id,
+                name: name,
+                kind: kind,
+                transport: "",
+                vendorID: -1,
+                productID: -1,
+                isBuiltIn: id == "builtin:trackpad"
+            )
+            deviceProfiles[id] = DeviceScrollProfile.defaultProfile(for: info)
         }
     }
 
@@ -224,6 +345,8 @@ public final class AutoScrollSettings: ObservableObject {
 
     public func resetDefaults() {
         isEnabled = true
+        autoScrollEnabled = true
+        perDeviceScrollEnabled = true
         triggerMode = .both
         scrollAxes = .omnidirectional
         deadzoneRadius = 14.0
@@ -234,11 +357,17 @@ public final class AutoScrollSettings: ObservableObject {
         showReticle = true
         reticleSize = 30.0
         holdThresholdMs = 220.0
+        deviceProfiles = [:]
+        trackpadFallbackProfile = .defaultTrackpadFallback()
+        mouseFallbackProfile = .defaultMouseFallback()
     }
 
     public var engineConfig: EngineConfig {
         EngineConfig(
             isEnabled: isEnabled,
+            autoScrollEnabled: autoScrollEnabled,
+            perDeviceScrollEnabled: perDeviceScrollEnabled,
+            systemNaturalScrolling: systemNaturalScrolling,
             triggerMode: triggerMode,
             scrollAxes: scrollAxes,
             deadzoneRadius: deadzoneRadius,
@@ -249,11 +378,24 @@ public final class AutoScrollSettings: ObservableObject {
             showReticle: showReticle,
             reticleSize: reticleSize,
             holdThresholdMs: holdThresholdMs,
-            excludedBundleIDs: Set(excludedBundleIDs)
+            excludedBundleIDs: Set(excludedBundleIDs),
+            deviceProfiles: deviceProfiles,
+            trackpadFallbackProfile: trackpadFallbackProfile,
+            mouseFallbackProfile: mouseFallbackProfile
         )
     }
 
     private func notifyChange() {
         onConfigChanged?(engineConfig)
+    }
+
+    private func saveCodable<T: Encodable>(_ value: T, forKey key: String) {
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        defaults.set(data, forKey: key)
+    }
+
+    private static func loadCodable<T: Decodable>(_ type: T.Type, from defaults: UserDefaults, key: String) -> T? {
+        guard let data = defaults.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
     }
 }

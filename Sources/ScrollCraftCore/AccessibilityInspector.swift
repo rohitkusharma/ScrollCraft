@@ -19,6 +19,21 @@ public enum AccessibilityInspector {
         }
     }
 
+    public static func isInputMonitoringGranted() -> Bool {
+        CGPreflightListenEventAccess()
+    }
+
+    @discardableResult
+    public static func requestInputMonitoringPermission() -> Bool {
+        CGRequestListenEventAccess()
+    }
+
+    public static func openInputMonitoringSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     /// Inspects the UI element at the given Quartz screen coordinate to determine
     /// whether a quick middle-click should pass through (e.g. browser link, tab, or excluded app).
     public static func isPassthroughTarget(

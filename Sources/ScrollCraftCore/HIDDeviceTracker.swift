@@ -1,0 +1,347 @@
+import Foundation
+import IOKit.hid
+
+public struct InputDeviceInfo: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    public let kind: DeviceKind
+    public let transport: String
+    public let vendorID: Int
+    public let productID: Int
+    public let isBuiltIn: Bool
+
+    public init(
+        id: String,
+        name: String,
+        kind: DeviceKind,
+        transport: String,
+        vendorID: Int,
+        productID: Int,
+        isBuiltIn: Bool
+    ) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.transport = transport
+        self.vendorID = vendorID
+        self.productID = productID
+        self.isBuiltIn = isBuiltIn
+    }
+
+    public static func stableID(
+        name: String,
+        kind: DeviceKind,
+        vendorID: Int,
+        productID: Int,
+        isBuiltIn: Bool
+    ) -> String {
+        if isBuiltIn && kind == .trackpad {
+            return "builtin:trackpad"
+        }
+        return "hid:\(vendorID):\(productID):\(name)"
+    }
+}
+
+public final class HIDDeviceTracker: @unchecked Sendable {
+    private struct RecentActivity {
+        var deviceID: String
+        var timestampNs: UInt64
+    }
+
+    private let lock = NSLock()
+    private var manager: IOHIDManager?
+    private var runLoop: CFRunLoop?
+    private var thread: Thread?
+
+    private var deviceMap: [UnsafeRawPointer: InputDeviceInfo] = [:]
+    private var connectedDevices: [InputDeviceInfo] = []
+    private var lastMouseActivity: RecentActivity?
+    private var lastTrackpadActivity: RecentActivity?
+
+    public var onDevicesChanged: (@MainActor @Sendable ([InputDeviceInfo]) -> Void)?
+
+    public init() {}
+
+    deinit {
+        stop()
+    }
+
+    public func currentDevices() -> [InputDeviceInfo] {
+        lock.lock()
+        let list = connectedDevices
+        lock.unlock()
+        return list
+    }
+
+    public func start() {
+        lock.lock()
+        let alreadyStarted = (manager != nil)
+        lock.unlock()
+        if alreadyStarted { return }
+
+        let mgr = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
+        let matching: [[String: Any]] = [
+            [kIOHIDDeviceUsagePageKey: kHIDPage_GenericDesktop, kIOHIDDeviceUsageKey: kHIDUsage_GD_Mouse],
+            [kIOHIDDeviceUsagePageKey: kHIDPage_GenericDesktop, kIOHIDDeviceUsageKey: kHIDUsage_GD_Pointer],
+            [kIOHIDDeviceUsagePageKey: kHIDPage_Digitizer, kIOHIDDeviceUsageKey: kHIDUsage_Dig_TouchPad]
+        ]
+        IOHIDManagerSetDeviceMatchingMultiple(mgr, matching as CFArray)
+
+        let ctx = Unmanaged.passUnretained(self).toOpaque()
+        IOHIDManagerRegisterDeviceMatchingCallback(mgr, { context, _, _, device in
+            guard let context else { return }
+            Unmanaged<HIDDeviceTracker>.fromOpaque(context).takeUnretainedValue()
+                .handleDeviceMatched(device)
+        }, ctx)
+
+        IOHIDManagerRegisterDeviceRemovalCallback(mgr, { context, _, _, device in
+            guard let context else { return }
+            Unmanaged<HIDDeviceTracker>.fromOpaque(context).takeUnretainedValue()
+                .handleDeviceRemoved(device)
+        }, ctx)
+
+        IOHIDManagerRegisterInputValueCallback(mgr, { context, _, sender, _ in
+            guard let context, let sender else { return }
+            let device = Unmanaged<IOHIDDevice>.fromOpaque(sender).takeUnretainedValue()
+            Unmanaged<HIDDeviceTracker>.fromOpaque(context).takeUnretainedValue()
+                .handleInput(from: device)
+        }, ctx)
+
+        lock.lock()
+        self.manager = mgr
+        lock.unlock()
+
+        let box = SendableHIDManagerBox(manager: mgr)
+        let hidThread = Thread { [weak self] in
+            guard let self, let rl = CFRunLoopGetCurrent() else { return }
+            self.lock.lock()
+            self.runLoop = rl
+            self.lock.unlock()
+
+            IOHIDManagerScheduleWithRunLoop(box.manager, rl, CFRunLoopMode.defaultMode.rawValue)
+            IOHIDManagerOpen(box.manager, IOOptionBits(kIOHIDOptionsTypeNone))
+            self.refreshDeviceSnapshotLocked(from: box.manager)
+            CFRunLoopRun()
+        }
+        hidThread.name = "com.scrollcraft.hid"
+        hidThread.qualityOfService = QualityOfService.userInteractive
+
+        lock.lock()
+        self.thread = hidThread
+        lock.unlock()
+
+        hidThread.start()
+    }
+
+    public func stop() {
+        lock.lock()
+        let mgr = manager
+        let rl = runLoop
+        manager = nil
+        runLoop = nil
+        thread = nil
+        deviceMap.removeAll()
+        lastMouseActivity = nil
+        lastTrackpadActivity = nil
+        lock.unlock()
+
+        if let rl {
+            if let mgr {
+                IOHIDManagerUnscheduleFromRunLoop(mgr, rl, CFRunLoopMode.defaultMode.rawValue)
+            }
+            CFRunLoopStop(rl)
+        }
+        if let mgr {
+            IOHIDManagerClose(mgr, IOOptionBits(kIOHIDOptionsTypeNone))
+        }
+    }
+
+    /// Resolves which connected device ID likely generated the incoming CGEvent scroll wheel event.
+    public func resolveDevice(isContinuous: Bool, hasPhase: Bool, nowNs: UInt64) -> (deviceID: String?, kind: DeviceKind) {
+        let isGestureLike = isContinuous || hasPhase
+
+        lock.lock()
+        let mouseAct = lastMouseActivity
+        let trackpadAct = lastTrackpadActivity
+        let devices = connectedDevices
+        lock.unlock()
+
+        let recencyWindowNs: UInt64 = 450_000_000 // 450 ms
+
+        if !isGestureLike {
+            if let mouseAct, nowNs >= mouseAct.timestampNs, (nowNs - mouseAct.timestampNs) <= recencyWindowNs {
+                return (mouseAct.deviceID, .mouse)
+            }
+            let mice = devices.filter { $0.kind == .mouse }
+            if mice.count == 1 {
+                return (mice[0].id, .mouse)
+            }
+            return (nil, .mouse)
+        }
+
+        // Continuous or phased scroll: usually Trackpad, or Magic Mouse / smooth-scrolling mouse if active more recently.
+        if let mouseAct, nowNs >= mouseAct.timestampNs, (nowNs - mouseAct.timestampNs) <= 120_000_000 {
+            let trackpadTime = trackpadAct?.timestampNs ?? 0
+            if mouseAct.timestampNs > trackpadTime {
+                return (mouseAct.deviceID, .mouse)
+            }
+        }
+
+        if let trackpadAct, nowNs >= trackpadAct.timestampNs, (nowNs - trackpadAct.timestampNs) <= recencyWindowNs {
+            return (trackpadAct.deviceID, .trackpad)
+        }
+
+        if let builtInTrackpad = devices.first(where: { $0.kind == .trackpad }) {
+            return (builtInTrackpad.id, .trackpad)
+        }
+
+        return (nil, .trackpad)
+    }
+
+    private func handleDeviceMatched(_ device: IOHIDDevice) {
+        guard let info = makeDeviceInfo(device) else { return }
+        let key = Unmanaged.passUnretained(device).toOpaque()
+
+        lock.lock()
+        deviceMap[key] = info
+        rebuildConnectedListLocked()
+        let list = connectedDevices
+        lock.unlock()
+
+        notifyDevicesChanged(list)
+    }
+
+    private func handleDeviceRemoved(_ device: IOHIDDevice) {
+        let key = Unmanaged.passUnretained(device).toOpaque()
+
+        lock.lock()
+        deviceMap.removeValue(forKey: key)
+        rebuildConnectedListLocked()
+        let list = connectedDevices
+        lock.unlock()
+
+        notifyDevicesChanged(list)
+    }
+
+    private func handleInput(from device: IOHIDDevice) {
+        let key = Unmanaged.passUnretained(device).toOpaque()
+        let nowNs = DispatchTime.now().uptimeNanoseconds
+
+        lock.lock()
+        let info: InputDeviceInfo?
+        if let cached = deviceMap[key] {
+            info = cached
+        } else if let created = makeDeviceInfo(device) {
+            deviceMap[key] = created
+            rebuildConnectedListLocked()
+            info = created
+        } else {
+            info = nil
+        }
+
+        if let info {
+            let activity = RecentActivity(deviceID: info.id, timestampNs: nowNs)
+            switch info.kind {
+            case .mouse:
+                lastMouseActivity = activity
+            case .trackpad:
+                lastTrackpadActivity = activity
+            }
+        }
+        lock.unlock()
+    }
+
+    private func refreshDeviceSnapshotLocked(from mgr: IOHIDManager) {
+        guard let cfDevices = IOHIDManagerCopyDevices(mgr) else { return }
+        let count = CFSetGetCount(cfDevices)
+        guard count > 0 else { return }
+        let rawValues = UnsafeMutablePointer<UnsafeRawPointer?>.allocate(capacity: count)
+        defer { rawValues.deallocate() }
+        CFSetGetValues(cfDevices, rawValues)
+
+        lock.lock()
+        for i in 0..<count {
+            guard let ptr = rawValues[i] else { continue }
+            let dev = Unmanaged<IOHIDDevice>.fromOpaque(ptr).takeUnretainedValue()
+            if let info = makeDeviceInfo(dev) {
+                deviceMap[ptr] = info
+            }
+        }
+        rebuildConnectedListLocked()
+        let list = connectedDevices
+        lock.unlock()
+
+        notifyDevicesChanged(list)
+    }
+
+    private func rebuildConnectedListLocked() {
+        var unique: [String: InputDeviceInfo] = [:]
+        for info in deviceMap.values {
+            unique[info.id] = info
+        }
+        connectedDevices = unique.values.sorted { lhs, rhs in
+            if lhs.kind != rhs.kind {
+                return lhs.kind == .trackpad
+            }
+            let cmp = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+            if cmp != .orderedSame {
+                return cmp == .orderedAscending
+            }
+            return lhs.id < rhs.id
+        }
+    }
+
+    private func notifyDevicesChanged(_ devices: [InputDeviceInfo]) {
+        guard let cb = onDevicesChanged else { return }
+        Task { @MainActor in cb(devices) }
+    }
+
+    private func makeDeviceInfo(_ device: IOHIDDevice) -> InputDeviceInfo? {
+        let rawName = (IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let transport = (IOHIDDeviceGetProperty(device, kIOHIDTransportKey as CFString) as? String) ?? "Unknown"
+        let vendorID = (IOHIDDeviceGetProperty(device, kIOHIDVendorIDKey as CFString) as? Int) ?? -1
+        let productID = (IOHIDDeviceGetProperty(device, kIOHIDProductIDKey as CFString) as? Int) ?? -1
+        let isBuiltIn = (IOHIDDeviceGetProperty(device, kIOHIDBuiltInKey as CFString) as? Bool) ?? false
+        let usagePage = (IOHIDDeviceGetProperty(device, kIOHIDPrimaryUsagePageKey as CFString) as? Int) ?? 0
+        let usage = (IOHIDDeviceGetProperty(device, kIOHIDPrimaryUsageKey as CFString) as? Int) ?? 0
+
+        let lowered = (rawName ?? "").lowercased()
+        let isTrackpad =
+            (usagePage == kHIDPage_Digitizer && usage == kHIDUsage_Dig_TouchPad) ||
+            lowered.contains("trackpad") ||
+            (isBuiltIn && transport == "FIFO")
+
+        let kind: DeviceKind = isTrackpad ? .trackpad : .mouse
+        let displayName: String
+        if isBuiltIn && kind == .trackpad {
+            displayName = "Built-in Trackpad"
+        } else if let rawName, !rawName.isEmpty {
+            displayName = rawName
+        } else {
+            displayName = kind == .trackpad ? "External Trackpad" : "External Mouse"
+        }
+
+        let stableID = InputDeviceInfo.stableID(
+            name: displayName,
+            kind: kind,
+            vendorID: vendorID,
+            productID: productID,
+            isBuiltIn: isBuiltIn
+        )
+
+        return InputDeviceInfo(
+            id: stableID,
+            name: displayName,
+            kind: kind,
+            transport: transport,
+            vendorID: vendorID,
+            productID: productID,
+            isBuiltIn: isBuiltIn
+        )
+    }
+}
+
+private struct SendableHIDManagerBox: @unchecked Sendable {
+    let manager: IOHIDManager
+}
