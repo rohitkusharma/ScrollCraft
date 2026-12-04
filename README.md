@@ -1,9 +1,11 @@
 # ScrollCraft for macOS
 
-Per-device scrolling control and Windows-style middle-click auto-scroll utility for macOS, built with Swift, AppKit, SwiftUI, CoreGraphics, and IOKit HID.
+Per-device scrolling control and Windows-style middle-click auto-scroll utility for macOS, plus a cross-platform **Chromium browser extension** (Windows, Linux, macOS, ChromeOS). Built with Swift, AppKit, SwiftUI, CoreGraphics, IOKit HID, and Manifest V3 JavaScript.
 
 - **Deployment / Download Page:** https://rohitkusharma.github.io/ScrollCraft/
 - **GitHub Releases:** https://github.com/rohitkusharma/ScrollCraft/releases
+- **Chromium Extension Source:** [`extension/`](extension/)
+- **Privacy Policy:** https://rohitkusharma.github.io/ScrollCraft/privacy.html
 
 ## Features
 
@@ -38,9 +40,27 @@ swift test --disable-sandbox -Xswiftc -plugin-path -Xswiftc /Library/Developer/C
 
 # Optionally override signing identity (e.g., ad-hoc for public distribution)
 CODESIGN_IDENTITY="-" ./scripts/build_dmg.sh
+
+# Test and package the Chromium extension into ./dist/ScrollCraft-Chromium-<version>.zip
+./scripts/build_extension.sh
 ```
 
 > **Tip for local builders:** Creating a self-signed **Code Signing** certificate named `ScrollCraft Local` in **Keychain Access** (`Always Trust` for Code Signing) allows [build_app.sh](scripts/build_app.sh) to sign with a stable certificate identity so macOS preserves Accessibility permissions across your own local rebuilds.
+
+## Chromium Extension (Windows / Linux / macOS / ChromeOS)
+
+Users without a Mac can use ScrollCraft inside **Chrome, Brave, Edge, Arc, or Vivaldi** via [`extension/`](extension/):
+
+- **Middle-Click, Shortcut & Popup Auto-Scroll**: Click-to-toggle or hold-to-scroll on any webpage or nested scrollable container (independent vertical & horizontal scroll chaining), toggle from the popup (**Toggle Now**) or with `Alt+S` (`Option+S` on macOS, customizable at `chrome://extensions/shortcuts`), smart link/input passthrough, Shadow DOM floating reticle (`20–60 px`), and `Esc` cancellation.
+- **Heuristic Trackpad vs. Mouse Wheel Rules**: Automatically distinguishes continuous trackpad gestures from discrete/zoomed mouse wheels (`50+ Hz` / dual-axis cadence vs discrete notches) to apply separate vertical/horizontal inversion, speed (`0.25x–4.0x`), and optional smooth mouse scrolling while preserving native 2-finger Back/Forward history swipes.
+- **Per-Site Exclusions**: Exclude domains in one click from the popup or add domain/wildcard rules (`*.example.com`).
+- **Browser Scope Note**: Web extensions operate on DOM/layout scrolling and scrollable containers; Chromium restricts `VisualViewport` pinch-zoom panning and browser-level 2-finger history swipe gestures from extension scripts. For OS-level trackpad/mouse inversion everywhere (including pinch-zoom and browser swipe reversal), use the native macOS `ScrollCraft.app`.
+
+### Install Extension Locally (Load Unpacked)
+1. Download `ScrollCraft-Chromium-2.3.0.zip` from [GitHub Releases](https://github.com/rohitkusharma/ScrollCraft/releases) and unzip it (or clone the repo and use [`extension/`](extension/)).
+2. Open `chrome://extensions` (or `brave://extensions` / `edge://extensions`).
+3. Enable **Developer mode** in the top-right corner.
+4. Click **Load unpacked** and select the extracted extension folder (or [`extension/`](extension/)).
 
 ## First Launch & Permissions
 

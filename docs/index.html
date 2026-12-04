@@ -30,14 +30,17 @@
       <div class="hero-icon">
         <img src="app-icon.svg" alt="ScrollCraft macOS App Icon" width="112" height="112" />
       </div>
-      <div class="badge" id="version-badge">macOS 13+ &middot; Apple Silicon &amp; Intel &middot; <span id="release-tag">v2.2.0</span></div>
+      <div class="badge" id="version-badge">macOS 13+ &middot; Apple Silicon &amp; Intel &middot; <span id="release-tag">v2.3.0</span></div>
       <h1>Precision scrolling control for <span class="gradient-text">every input device</span>.</h1>
       <p class="subtitle">
-        Keep Natural scrolling on your Trackpad and Classic scrolling on your Mouse, customize Chromium 2-finger swipe navigation, and add smooth Windows-style middle-click &amp; 3-finger tap auto-scroll across macOS.
+        Keep Natural scrolling on your Trackpad and Classic scrolling on your Mouse, customize Chromium 2-finger swipe navigation, and add smooth Windows-style middle-click &amp; 3-finger tap auto-scroll across macOS — or install the cross-platform Chromium extension on Windows, Linux, and ChromeOS.
       </p>
       <div class="cta-row">
-        <a id="download-btn" class="btn btn-primary" href="https://github.com/rohitkusharma/ScrollCraft/releases/download/v2.2.0/ScrollCraft-2.2.0.dmg">
-          Download ScrollCraft-2.2.0.dmg
+        <a id="download-btn" class="btn btn-primary" href="https://github.com/rohitkusharma/ScrollCraft/releases/download/v2.3.0/ScrollCraft-2.3.0.dmg">
+          Download ScrollCraft-2.3.0.dmg
+        </a>
+        <a id="ext-download-btn" class="btn btn-secondary" href="https://github.com/rohitkusharma/ScrollCraft/releases/download/v2.3.0/ScrollCraft-Chromium-2.3.0.zip">
+          Download ScrollCraft-Chromium-2.3.0.zip
         </a>
         <a class="btn btn-secondary" href="https://github.com/rohitkusharma/ScrollCraft/releases" target="_blank" rel="noopener">
           All Releases
@@ -75,6 +78,10 @@
           <h3>Smart Passthrough &amp; Exclusions</h3>
           <p>Preserves middle-click on browser links (<code>AXLink</code>) and tabs (<code>AXTab</code>), excludes 3D/CAD apps from a system app picker, and renders a resizable floating reticle.</p>
         </article>
+        <article class="card">
+          <h3>Chromium Extension (Win / Linux / macOS)</h3>
+          <p>Zero-dependency Manifest V3 extension bringing middle-click &amp; shortcut auto-scroll, heuristic trackpad vs. mouse wheel inversion/speed rules, and per-site exclusions to Chrome, Brave, and Edge.</p>
+        </article>
       </div>
     </section>
 
@@ -106,13 +113,16 @@ swift test --disable-sandbox -Xswiftc -plugin-path -Xswiftc /Library/Developer/C
 ./scripts/build_app.sh
 
 # Package ./dist/ScrollCraft-&lt;version&gt;.dmg
-CODESIGN_IDENTITY="-" ./scripts/build_dmg.sh</code></pre>
+CODESIGN_IDENTITY="-" ./scripts/build_dmg.sh
+
+# Test and package ./dist/ScrollCraft-Chromium-&lt;version&gt;.zip
+./scripts/build_extension.sh</code></pre>
       </div>
     </section>
   </main>
 
   <footer class="site-footer">
-    <p>ScrollCraft &middot; MIT License &middot; <a href="https://github.com/rohitkusharma/ScrollCraft" target="_blank" rel="noopener">github.com/rohitkusharma/ScrollCraft</a></p>
+    <p>ScrollCraft &middot; MIT License &middot; <a href="privacy.html">Privacy Policy</a> &middot; <a href="https://github.com/rohitkusharma/ScrollCraft" target="_blank" rel="noopener">github.com/rohitkusharma/ScrollCraft</a></p>
   </footer>
 
   <script>
@@ -122,6 +132,7 @@ CODESIGN_IDENTITY="-" ./scripts/build_dmg.sh</code></pre>
         if (!res.ok) return;
         const release = await res.json();
         const dmg = (release.assets || []).find((a) => a.name && a.name.endsWith(".dmg"));
+        const extZip = (release.assets || []).find((a) => a.name && a.name.includes("Chromium") && a.name.endsWith(".zip"));
         if (release.tag_name) {
           document.getElementById("release-tag").textContent = release.tag_name;
         }
@@ -129,6 +140,12 @@ CODESIGN_IDENTITY="-" ./scripts/build_dmg.sh</code></pre>
           const btn = document.getElementById("download-btn");
           btn.href = dmg.browser_download_url;
           btn.textContent = `Download ${dmg.name}`;
+        }
+        if (extZip && extZip.browser_download_url) {
+          const extBtn = document.getElementById("ext-download-btn");
+          extBtn.href = extZip.browser_download_url;
+          extBtn.textContent = `Download ${extZip.name}`;
+          extBtn.removeAttribute("target");
         }
       } catch (_) {
         // Keep static fallback link if GitHub API is unreachable.

@@ -1,0 +1,204 @@
+<!-- File: extension/src/popup.html (Module: ScrollCraftPopup) -->
+<!-- Compact 340px extension popup mirroring ScrollCraft's dark theme and two-tab layout. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ScrollCraft</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="container">
+    <!-- Header: app icon badge, live tab status subtitle, and master enable toggle -->
+    <header class="header">
+      <div class="header-left">
+        <img class="app-icon" src="../icons/icon48.png" alt="ScrollCraft" width="28" height="28" />
+        <div class="title-block">
+          <div class="title">ScrollCraft</div>
+          <div class="subtitle" id="statusSubtitle">Active</div>
+        </div>
+      </div>
+      <label class="switch" title="Enable or pause ScrollCraft">
+        <input type="checkbox" id="isEnabled" />
+        <span class="slider-track"></span>
+      </label>
+    </header>
+
+    <hr class="divider" />
+
+    <!-- Segmented tab bar switching between Scroll Rules and Auto-Scroll -->
+    <div class="segmented" role="tablist">
+      <button type="button" class="seg-btn active" data-tab="devices" role="tab" aria-selected="true">Scroll Rules</button>
+      <button type="button" class="seg-btn" data-tab="autoScroll" role="tab" aria-selected="false">Auto-Scroll</button>
+    </div>
+
+    <!-- Tab 1: Heuristic Trackpad vs. Mouse wheel customization -->
+    <section id="tab-devices" class="tab-panel active">
+      <div class="row-between">
+        <label class="inline-toggle" for="perDeviceScrollEnabled">
+          <span>Device scroll rules</span>
+          <input type="checkbox" id="perDeviceScrollEnabled" />
+        </label>
+        <span class="pill">Heuristic</span>
+      </div>
+
+      <div class="card" id="deviceRulesCard">
+        <div class="segmented small" role="tablist">
+          <button type="button" class="seg-btn active" data-device="trackpad">Trackpad</button>
+          <button type="button" class="seg-btn" data-device="mouse">Mouse</button>
+        </div>
+
+        <div class="card-header">
+          <div>
+            <div class="card-title" id="deviceCardTitle">Trackpad (Continuous)</div>
+            <div class="card-sub" id="deviceCardSub">Matches precision touch &amp; continuous wheel gestures</div>
+          </div>
+          <button type="button" class="mini-btn" id="resetDeviceBtn">Reset</button>
+        </div>
+
+        <div class="check-group">
+          <label class="check-row">
+            <input type="checkbox" id="devFlipVertical" />
+            <span>Flip vertical scroll direction</span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="devFlipHorizontal" />
+            <span>Flip horizontal scroll direction</span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="devSmoothScrolling" />
+            <span>Smooth wheel scrolling</span>
+          </label>
+        </div>
+
+        <div class="slider-block">
+          <div class="slider-meta">
+            <span>Scroll Speed</span>
+            <span class="mono" id="devSpeedVal">1.00x</span>
+          </div>
+          <input type="range" id="devSpeed" min="0.25" max="4.0" step="0.05" />
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 2: Middle-click, shortcut & popup auto-scroll plus per-site exclusions -->
+    <section id="tab-autoScroll" class="tab-panel">
+      <div class="row-between">
+        <label class="inline-toggle" for="autoScrollEnabled">
+          <span>Middle-click auto-scroll</span>
+          <input type="checkbox" id="autoScrollEnabled" />
+        </label>
+        <button type="button" class="action-btn" id="toggleAutoScrollNowBtn">Toggle Now</button>
+      </div>
+
+      <div class="card" id="autoScrollCard">
+        <div class="field-block">
+          <label class="field-label" for="triggerMode">Trigger Mode</label>
+          <select id="triggerMode" class="select-input">
+            <option value="both">Smart (Click Toggle + Hold)</option>
+            <option value="toggleOnly">Click to Toggle Only</option>
+            <option value="holdOnly">Hold to Scroll Only</option>
+          </select>
+        </div>
+
+        <div class="field-block">
+          <span class="field-label">Scroll Axes</span>
+          <div class="segmented small" id="axesSegmented">
+            <button type="button" class="seg-btn active" data-axes="omnidirectional">Vertical &amp; Horizontal</button>
+            <button type="button" class="seg-btn" data-axes="verticalOnly">Vertical Only</button>
+          </div>
+        </div>
+
+        <!-- Grouped sliders -->
+        <div class="slider-block">
+          <div class="slider-meta">
+            <span>Auto-Scroll Speed</span>
+            <span class="mono" id="autoSpeedVal">1.0x</span>
+          </div>
+          <input type="range" id="autoSpeed" min="0.2" max="3.0" step="0.1" />
+        </div>
+
+        <div class="slider-block">
+          <div class="slider-meta">
+            <span>Deadzone Radius</span>
+            <span class="mono" id="deadzoneVal">14 px</span>
+          </div>
+          <input type="range" id="deadzoneRadius" min="4" max="40" step="1" />
+        </div>
+
+        <div class="slider-block">
+          <div class="slider-meta">
+            <span>Acceleration Curve</span>
+            <span class="mono" id="accelVal">1.65</span>
+          </div>
+          <input type="range" id="accelerationExponent" min="1.1" max="2.2" step="0.05" />
+        </div>
+
+        <div class="slider-block">
+          <div class="slider-meta">
+            <span>Reticle Size</span>
+            <span class="mono" id="reticleVal">30 px</span>
+          </div>
+          <input type="range" id="reticleSize" min="20" max="60" step="2" />
+        </div>
+
+        <!-- Grouped checkboxes -->
+        <div class="check-group">
+          <div class="shortcut-row">
+            <label class="check-row">
+              <input type="checkbox" id="shortcutToggleEnabled" />
+              <span>Keyboard shortcut (<span id="shortcutKeyHint">Alt+S</span>)</span>
+            </label>
+            <button type="button" class="link-btn" id="openShortcutsBtn">Change</button>
+          </div>
+          <label class="check-row">
+            <input type="checkbox" id="smartPassthrough" />
+            <span>Smart link &amp; button passthrough</span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="showReticle" />
+            <span>Show floating origin reticle</span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="reverseDirection" />
+            <span>Reverse auto-scroll direction</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Collapsible Excluded Sites section -->
+      <div class="exclusions">
+        <button type="button" class="disclosure-btn" id="exclusionsToggleBtn">
+          <span id="exclusionsTitle">Excluded Sites (0)</span>
+          <span id="exclusionsChevron">&#9662;</span>
+        </button>
+
+        <div id="exclusionsBody" class="exclusions-body hidden">
+          <button type="button" class="mini-btn full-width hidden" id="excludeCurrentSiteBtn">
+            Exclude Current Site
+          </button>
+
+          <div class="add-domain-row">
+            <input type="text" id="newDomainInput" class="text-input" placeholder="example.com or *.example.com" />
+            <button type="button" class="mini-btn" id="addDomainBtn">Add</button>
+          </div>
+
+          <div id="excludedDomainsList" class="domain-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <hr class="divider" />
+
+    <!-- Footer controls -->
+    <footer class="footer">
+      <button type="button" class="mini-btn" id="resetDefaultsBtn">Reset Defaults</button>
+      <span class="version-label">Chromium MV3 &middot; v2.3.0</span>
+    </footer>
+  </div>
+
+  <script src="math.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

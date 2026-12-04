@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ScrollCraft Privacy Policy</title>
+  <meta name="description" content="Privacy Policy for the ScrollCraft Chromium browser extension and macOS application." />
+  <link rel="icon" type="image/svg+xml" href="app-icon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="bg-glow bg-glow-cyan"></div>
+  <div class="bg-glow bg-glow-indigo"></div>
+
+  <header class="site-header">
+    <a class="brand" href="index.html">
+      <img src="app-icon.svg" alt="ScrollCraft Logo" width="32" height="32" />
+      <span>ScrollCraft</span>
+    </a>
+    <nav class="nav-links">
+      <a href="index.html">Home</a>
+      <a href="https://github.com/rohitkusharma/ScrollCraft" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="section">
+      <h2>Privacy Policy</h2>
+      <div class="steps-card">
+        <p><strong>Effective Date:</strong> December 4, 2026</p>
+        <p>ScrollCraft (both the Chromium browser extension and the macOS application) operates 100% locally on your device. ScrollCraft does <strong>not</strong> collect, transmit, sell, or share any personal data, browsing history, analytics, or telemetry.</p>
+        <ol>
+          <li><strong>Local &amp; Synced Preferences (<code>storage</code> permission):</strong> Your scroll direction, speed, auto-scroll tuning, and excluded domain rules are saved locally via Chromium's <code>chrome.storage.local</code> and <code>chrome.storage.sync</code> APIs strictly to persist settings across tabs and browser sessions.</li>
+          <li><strong>Active Tab Hostname Check (<code>tabs</code> permission):</strong> The active tab's URL hostname is inspected locally in memory solely to compare against your user-configured <em>Excluded Sites</em> list, display the <code>OFF</code> / <code>EXCL</code> toolbar badge, and dispatch keyboard shortcut auto-scroll toggles to the active tab. No URLs or page contents are stored remotely or transmitted externally.</li>
+          <li><strong>Page Content Script (<code>&lt;all_urls&gt;</code>):</strong> ScrollCraft injects its lightweight content script on webpages solely to render the middle-click auto-scroll reticle and apply your chosen wheel direction, speed, or smooth scrolling preferences. It never reads form inputs, passwords, cookies, or page contents for collection.</li>
+          <li><strong>No Remote Servers or Third-Party SDKs:</strong> ScrollCraft makes zero network requests to any developer or third-party servers.</li>
+        </ol>
+        <p>Questions or issues can be reported at <a href="https://github.com/rohitkusharma/ScrollCraft/issues" target="_blank" rel="noopener">github.com/rohitkusharma/ScrollCraft/issues</a>.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>ScrollCraft &middot; MIT License &middot; <a href="index.html">Back to Home</a></p>
+  </footer>
+</body>
+</html>
