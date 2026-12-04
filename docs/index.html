@@ -9,6 +9,7 @@
     content="Independent Natural vs Classic scrolling for Trackpad and Mouse, Chromium swipe direction control, 3-finger tap toggle, and Windows-style middle-click auto-scroll on macOS." />
   <link rel="icon" type="image/svg+xml" href="app-icon.svg" />
   <link rel="stylesheet" href="styles.css" />
+  <script src="theme.js"></script>
 </head>
 
 <body>
@@ -20,12 +21,19 @@
       <img src="app-icon.svg" alt="ScrollCraft Logo" width="32" height="32" />
       <span>ScrollCraft</span>
     </a>
-    <nav class="nav-links">
-      <a href="#features">Features</a>
-      <a href="#install">Install</a>
-      <a href="#build">Build</a>
-      <a href="https://github.com/rohitkusharma/ScrollCraft" target="_blank" rel="noopener">GitHub</a>
-    </nav>
+    <div class="nav-actions">
+      <nav class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#install">Install</a>
+        <a href="#build">Build</a>
+        <a href="https://github.com/rohitkusharma/ScrollCraft" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <div class="theme-switch" role="group" aria-label="Color theme">
+        <button type="button" class="theme-btn" data-theme-option="system" title="Match system appearance">System</button>
+        <button type="button" class="theme-btn" data-theme-option="light" title="Light mode">Light</button>
+        <button type="button" class="theme-btn" data-theme-option="dark" title="Dark mode">Dark</button>
+      </div>
+    </div>
   </header>
 
   <main id="top">
@@ -33,7 +41,7 @@
       <div class="hero-icon">
         <img src="app-icon.svg" alt="ScrollCraft macOS App Icon" width="112" height="112" />
       </div>
-      <div class="badge" id="version-badge">macOS 13+ &middot; Apple Silicon &amp; Intel &middot; <span
+      <div class="badge" id="version-badge">macOS 13+ &middot; Apple Silicon &amp; Web &middot; <span
           id="release-tag">v2.3.0</span></div>
       <h1>Precision scrolling control for <span class="gradient-text">every input device</span>.</h1>
       <p class="subtitle">
@@ -42,13 +50,21 @@
         the cross-platform Chromium extension on Windows, Linux, and ChromeOS.
       </p>
       <div class="cta-row">
-        <a id="download-btn" class="btn btn-primary"
+        <a id="download-btn" class="btn btn-cyan"
           href="https://github.com/rohitkusharma/ScrollCraft/releases/download/v2.3.0/ScrollCraft-2.3.0.dmg">
-          Download for MacOS
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.67-.81 1.12-1.94 1-3.07-.96.04-2.13.64-2.82 1.45-.62.71-1.16 1.86-1.01 2.96 1.07.08 2.16-.54 2.83-1.34"/>
+          </svg>
+          <span>Download for MacOS (Apple Silicon)</span>
         </a>
-        <a id="ext-download-btn" class="btn btn-secondary"
+        <a id="ext-download-btn" class="btn btn-violet"
           href="https://github.com/rohitkusharma/ScrollCraft/releases/download/v2.3.0/ScrollCraft-Chromium-2.3.0.zip">
-          Download for Web
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M2 12h20"/>
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+          </svg>
+          <span>Download for Web</span>
         </a>
         <a class="btn btn-secondary" href="https://github.com/rohitkusharma/ScrollCraft/releases" target="_blank"
           rel="noopener">
@@ -70,7 +86,7 @@
           </p>
         </article>
         <article class="card">
-          <h3>Chromium Trackpad Swipe Toggle</h3>
+          <h3>Chromium Swipe Toggle (macOS App)</h3>
           <p>Switch trackpad 2-finger history navigation between <strong>Left &rarr; Back / Right &rarr;
               Forward</strong> and the reverse in Brave, Chrome, and Edge while keeping horizontal content scrolling
             Natural.</p>
@@ -163,12 +179,12 @@ CODESIGN_IDENTITY="-" ./scripts/build_dmg.sh
         if (dmg && dmg.browser_download_url) {
           const btn = document.getElementById("download-btn");
           btn.href = dmg.browser_download_url;
-          btn.textContent = `Download ${dmg.name}`;
+          btn.title = `Download ${dmg.name}`;
         }
         if (extZip && extZip.browser_download_url) {
           const extBtn = document.getElementById("ext-download-btn");
           extBtn.href = extZip.browser_download_url;
-          extBtn.textContent = `Download ${extZip.name}`;
+          extBtn.title = `Download ${extZip.name}`;
           extBtn.removeAttribute("target");
         }
       } catch (_) {
