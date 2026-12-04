@@ -1,4 +1,4 @@
-// Shared Google-style theme dropdown controller for ScrollCraft GitHub Pages (System / Light / Dark).
+// Shared compact theme selector for ScrollCraft GitHub Pages (System default / Light / Dark).
 (function initScrollCraftTheme() {
   "use strict";
 
@@ -8,13 +8,11 @@
 
   const ICONS = {
     system:
-      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>',
+      '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>',
     light:
-      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
+      '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
     dark:
-      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
-    caret:
-      '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+      '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
     check:
       '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>',
   };
@@ -60,12 +58,12 @@
 
   function mountDropdown() {
     const host = document.querySelector("[data-theme-dropdown]");
-    if (!host) return;
+    if (!host || host.dataset.mounted === "true") return;
+    host.dataset.mounted = "true";
 
     host.innerHTML = `
       <button type="button" class="theme-trigger" data-theme-trigger aria-haspopup="menu" aria-expanded="false" aria-label="Appearance theme">
         <span class="theme-trigger-icon" data-theme-trigger-icon>${ICONS.system}</span>
-        <span class="theme-trigger-caret">${ICONS.caret}</span>
       </button>
       <div class="theme-menu" data-theme-menu role="menu" aria-label="Color theme">
         ${OPTIONS.map(
@@ -88,12 +86,14 @@
     }
 
     trigger.addEventListener("click", (e) => {
+      e.preventDefault();
       e.stopPropagation();
       setOpen(!host.classList.contains("open"));
     });
 
     for (const btn of menu.querySelectorAll("[data-theme-option]")) {
       btn.addEventListener("click", (e) => {
+        e.preventDefault();
         e.stopPropagation();
         const nextMode = btn.getAttribute("data-theme-option");
         try {
@@ -117,6 +117,8 @@
         setOpen(false);
       }
     });
+
+    applyMode(getSavedMode());
   }
 
   // Apply theme synchronously before first paint to prevent a light/dark flash.
@@ -128,8 +130,9 @@
     }
   });
 
-  window.addEventListener("DOMContentLoaded", () => {
+  if (document.readyState === "loading") {
+    window.addEventListener("DOMContentLoaded", mountDropdown);
+  } else {
     mountDropdown();
-    applyMode(getSavedMode());
-  });
+  }
 })();
