@@ -480,4 +480,14 @@ pre code {
   .hero {
     padding-top: 34px;
   }
+  .cta-row {
+    flex-direction: column;
+    align-items: stretch;
+    max-width: 340px;
+    margin: 0 auto;
+  }
+  .cta-row .btn {
+    width: 100%;
+    min-height: 48px;
+  }
 }
