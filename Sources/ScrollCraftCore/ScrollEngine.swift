@@ -1,13 +1,20 @@
+// File: ScrollEngine.swift (Module: ScrollCraftCore)
+// Core CoreGraphics CGEventTap interceptor and 120 Hz scroll synthesis engine powering
+// per-device Natural/Classic scrolling, Chromium swipe direction control, smooth wheel interpolation,
+// middle-click auto-scroll, and 3-finger trackpad tap activation.
+
 import AppKit
 import CoreGraphics
 import Foundation
 
+/// Main-actor UI/HUD callbacks emitted by `ScrollEngine` as auto-scroll or event tap state changes.
 public struct EngineCallbacks: Sendable {
     public var onActivated: @MainActor @Sendable (CGPoint, Bool) -> Void
     public var onDirectionChanged: @MainActor @Sendable (ReticleDirection, Bool) -> Void
     public var onDeactivated: @MainActor @Sendable () -> Void
     public var onTapStatusChanged: @MainActor @Sendable (Bool) -> Void
 
+    /// Stores callback closures invoked on reticle activation, arrow update, deactivation, and tap state changes.
     public init(
         onActivated: @escaping @MainActor @Sendable (CGPoint, Bool) -> Void,
         onDirectionChanged: @escaping @MainActor @Sendable (ReticleDirection, Bool) -> Void,
@@ -21,7 +28,9 @@ public struct EngineCallbacks: Sendable {
     }
 }
 
+/// Real-time input engine managing the global `CGEventTap`, timers, smooth-scroll accumulator, and 3-finger tap monitor.
 public final class ScrollEngine: @unchecked Sendable {
+    /// Custom `eventSourceUserData` tag marking synthetic events posted by ScrollCraft so the tap passes them through.
     private static let syntheticTag: Int64 = 0x53435246 // "SCRF"
 
     private let stateLock = NSLock()
@@ -35,6 +44,7 @@ public final class ScrollEngine: @unchecked Sendable {
     private var tapRunLoop: CFRunLoop?
     private var tapThread: Thread?
 
+    /// Dedicated high-priority GCD queues and HID event source for timers, AX hit-testing, and synthetic events.
     private let timerQueue = DispatchQueue(label: "com.scrollcraft.timer", qos: .userInteractive)
     private let axQueue = DispatchQueue(label: "com.scrollcraft.ax", qos: .userInteractive)
     private let eventSource = CGEventSource(stateID: .hidSystemState)
@@ -45,6 +55,7 @@ public final class ScrollEngine: @unchecked Sendable {
     private var pendingAXGroup: DispatchGroup?
     private var pressGeneration: UInt64 = 0
 
+    /// Fractional pixel remainder accumulators and state tracking across 120 Hz timer ticks.
     private var accumX: Double = 0
     private var accumY: Double = 0
     private var smoothAccumX: Double = 0
@@ -56,6 +67,7 @@ public final class ScrollEngine: @unchecked Sendable {
     private var isActiveScrollUI = false
     private var tapMonitor: TrackpadTapMonitor?
 
+    /// Creates a `ScrollEngine` bound to initial config, UI callbacks, and an HID device tracker.
     public init(
         config: EngineConfig,
         callbacks: EngineCallbacks,
@@ -66,6 +78,7 @@ public final class ScrollEngine: @unchecked Sendable {
         self.hidTracker = hidTracker
     }
 
+    /// Applies updated configuration snapshots safely, toggling 3-finger tap monitoring and halting active timers if disabled.
     public func updateConfig(_ newConfig: EngineConfig) {
         var shouldDeactivate = false
         var shouldStartMonitor = false
@@ -107,12 +120,14 @@ public final class ScrollEngine: @unchecked Sendable {
         }
     }
 
+    /// Updates the cached bundle identifier of the current foreground application for exclusion checks.
     public func updateFrontmostBundleID(_ bundleID: String?) {
         stateLock.lock()
         frontmostBundleID = bundleID
         stateLock.unlock()
     }
 
+    /// Installs the `CGEventTap` on a dedicated `userInteractive` run loop thread and starts optional tap detection.
     @discardableResult
     public func start() -> Bool {
         stateLock.lock()
@@ -194,6 +209,7 @@ public final class ScrollEngine: @unchecked Sendable {
         return true
     }
 
+    /// Tears down the event tap, multitouch monitor, run loop thread, and active timers cleanly.
     public func stop() {
         stopTrackpadTapMonitor()
 
@@ -232,11 +248,13 @@ public final class ScrollEngine: @unchecked Sendable {
         Task { @MainActor in statusCb(false) }
     }
 
+    /// Central `CGEventTap` callback routing pointer, scroll wheel, button, and Escape key events.
     private func handleEvent(
         proxy: CGEventTapProxy,
         type: CGEventType,
         event: CGEvent
     ) -> Unmanaged<CGEvent>? {
+        // Re-enable the event tap immediately if macOS temporarily disabled it under load.
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             stateLock.lock()
             let tap = eventTap
@@ -247,6 +265,7 @@ public final class ScrollEngine: @unchecked Sendable {
             return Unmanaged.passUnretained(event)
         }
 
+        // Ignore ScrollCraft's own synthetic scroll/click events to avoid feedback loops.
         if event.getIntegerValueField(.eventSourceUserData) == Self.syntheticTag {
             return Unmanaged.passUnretained(event)
         }
@@ -294,6 +313,7 @@ public final class ScrollEngine: @unchecked Sendable {
         }
     }
 
+    /// Updates pointer coordinates during active/pending auto-scroll and promotes drag gestures into `.holdActive`.
     private func handlePointerMove(event: CGEvent) -> Unmanaged<CGEvent>? {
         let point = event.location
         var newlyActivatedAnchor: CGPoint?
@@ -328,6 +348,7 @@ public final class ScrollEngine: @unchecked Sendable {
         return Unmanaged.passUnretained(event)
     }
 
+    /// Handles middle mouse button presses: exits sticky mode, starts hold/pending auto-scroll, or kicks off AX link detection.
     private func handleMiddleButtonDown(event: CGEvent) -> Unmanaged<CGEvent>? {
         let point = event.location
         let nowMs = DispatchTime.now().uptimeNanoseconds / 1_000_000
@@ -432,6 +453,7 @@ public final class ScrollEngine: @unchecked Sendable {
         }
     }
 
+    /// Handles middle mouse button releases: finalizes hold/sticky mode or replays passthrough middle-clicks.
     private func handleMiddleButtonUp(event: CGEvent) -> Unmanaged<CGEvent>? {
         // Wait briefly for the background AX link/tab check if still in progress (never > 25ms)
         stateLock.lock()
@@ -493,6 +515,7 @@ public final class ScrollEngine: @unchecked Sendable {
         }
     }
 
+    /// Activates `.holdActive` auto-scroll if the middle button remains held past `holdThresholdMs`.
     private func handleHoldTimerFired(generation: UInt64) {
         var activateAnchor: (CGPoint, Bool)? = nil
         var showReticle = true
@@ -518,6 +541,7 @@ public final class ScrollEngine: @unchecked Sendable {
         }
     }
 
+    /// Cancels active auto-scroll on left or right mouse button presses.
     private func handleNonMiddleDown(event: CGEvent, buttonNumber: Int64) -> Unmanaged<CGEvent>? {
         stateLock.lock()
         let wasScrolling = stateMachine.state.isScrollingActive
@@ -541,6 +565,7 @@ public final class ScrollEngine: @unchecked Sendable {
         return action == .passThrough ? Unmanaged.passUnretained(event) : nil
     }
 
+    /// Absorbs the matching release event of a click that cancelled auto-scroll.
     private func handleNonMiddleUp(event: CGEvent, buttonNumber: Int64) -> Unmanaged<CGEvent>? {
         stateLock.lock()
         let action = stateMachine.handleNonMiddleMouseUp(buttonNumber: buttonNumber)
@@ -548,6 +573,7 @@ public final class ScrollEngine: @unchecked Sendable {
         return action == .passThrough ? Unmanaged.passUnretained(event) : nil
     }
 
+    /// Cancels any active or pending auto-scroll session when Escape is pressed.
     private func handleEscapeKey(event: CGEvent) -> Unmanaged<CGEvent>? {
         stateLock.lock()
         let wasActive = stateMachine.state != .idle
@@ -571,6 +597,7 @@ public final class ScrollEngine: @unchecked Sendable {
         return action == .passThrough ? Unmanaged.passUnretained(event) : nil
     }
 
+    /// Schedules the 120 Hz GCD timer driving continuous auto-scroll emission (`stateLock` held).
     private func startScrollTimerLocked() {
         stopScrollTimerLocked()
         accumX = 0
@@ -591,6 +618,7 @@ public final class ScrollEngine: @unchecked Sendable {
         timer.resume()
     }
 
+    /// Cancels the 120 Hz auto-scroll timer and zeroes pixel remainder accumulators (`stateLock` held).
     private func stopScrollTimerLocked() {
         scrollTimer?.cancel()
         scrollTimer = nil
@@ -600,6 +628,8 @@ public final class ScrollEngine: @unchecked Sendable {
         lastReportedDirection = .idle
     }
 
+    /// Intercepts `.scrollWheel` events to apply per-device direction overrides, smooth interpolation,
+    /// speed scaling, and Chromium's `isDirectionInvertedFromDevice` trackpad swipe flag.
     private func handleScrollWheel(event: CGEvent) -> Unmanaged<CGEvent>? {
         stateLock.lock()
         let cfg = config
@@ -694,6 +724,7 @@ public final class ScrollEngine: @unchecked Sendable {
         return Unmanaged.passUnretained(event)
     }
 
+    /// Accumulates smooth-scroll pixel deltas and starts the 120 Hz interpolation timer if idle.
     private func enqueueSmoothScroll(dx: Double, dy: Double) {
         stateLock.lock()
         smoothAccumX += dx
@@ -702,6 +733,7 @@ public final class ScrollEngine: @unchecked Sendable {
         stateLock.unlock()
     }
 
+    /// Starts the 120 Hz smooth wheel interpolation timer when not already running (`stateLock` held).
     private func ensureSmoothTimerLocked() {
         guard smoothTimer == nil else { return }
         let timer = DispatchSource.makeTimerSource(queue: timerQueue)
@@ -717,6 +749,7 @@ public final class ScrollEngine: @unchecked Sendable {
         timer.resume()
     }
 
+    /// Stops the smooth wheel interpolation timer and clears remaining pixels (`stateLock` held).
     private func stopSmoothTimerLocked() {
         smoothTimer?.cancel()
         smoothTimer = nil
@@ -724,6 +757,7 @@ public final class ScrollEngine: @unchecked Sendable {
         smoothAccumY = 0
     }
 
+    /// Exponentially eases queued notched mouse wheel deltas into smooth 120 Hz pixel scroll events.
     private func smoothTick() {
         stateLock.lock()
         let remX = smoothAccumX
@@ -763,6 +797,7 @@ public final class ScrollEngine: @unchecked Sendable {
         }
     }
 
+    /// Samples displacement from the anchor every 120 Hz tick, updates reticle arrows, and posts pixel scroll events.
     private func scrollTick() {
         let nowNs = DispatchTime.now().uptimeNanoseconds
 
@@ -835,6 +870,7 @@ public final class ScrollEngine: @unchecked Sendable {
         }
     }
 
+    /// Toggles sticky auto-scroll mode at the current cursor location when a 3-finger trackpad tap occurs.
     public func triggerThreeFingerTap() {
         let cursor = CGEvent(source: nil)?.location
 
@@ -887,6 +923,7 @@ public final class ScrollEngine: @unchecked Sendable {
         }
     }
 
+    /// Lazily instantiates and starts `TrackpadTapMonitor` when 3-finger tap auto-scroll is enabled.
     private func startTrackpadTapMonitor() {
         stateLock.lock()
         if tapMonitor != nil {
@@ -902,6 +939,7 @@ public final class ScrollEngine: @unchecked Sendable {
         _ = monitor.start()
     }
 
+    /// Stops `TrackpadTapMonitor` and releases multitouch callbacks.
     private func stopTrackpadTapMonitor() {
         stateLock.lock()
         let monitor = tapMonitor
@@ -910,6 +948,7 @@ public final class ScrollEngine: @unchecked Sendable {
         monitor?.stop()
     }
 
+    /// Synthesizes a clean tagged middle-click press+release pair at `point` for link/tab passthrough.
     private func postSyntheticMiddleClick(at point: CGPoint) {
         guard let down = CGEvent(
             mouseEventSource: eventSource,
@@ -933,6 +972,7 @@ public final class ScrollEngine: @unchecked Sendable {
     }
 }
 
+/// `@unchecked Sendable` wrapper transferring `CGEventTap` Mach port and run-loop source to `tapThread`.
 private struct SendableTapBox: @unchecked Sendable {
     let tap: CFMachPort
     let source: CFRunLoopSource?

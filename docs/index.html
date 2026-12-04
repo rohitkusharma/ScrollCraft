@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ScrollCraft for macOS — Per-Device Scrolling &amp; Middle-Click Auto-Scroll</title>
+  <meta name="description" content="Independent Natural vs Classic scrolling for Trackpad and Mouse, Chromium swipe direction control, 3-finger tap toggle, and Windows-style middle-click auto-scroll on macOS." />
+  <link rel="icon" type="image/svg+xml" href="app-icon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="bg-glow bg-glow-cyan"></div>
+  <div class="bg-glow bg-glow-indigo"></div>
+
+  <header class="site-header">
+    <a class="brand" href="#top">
+      <img src="app-icon.svg" alt="ScrollCraft Logo" width="32" height="32" />
+      <span>ScrollCraft</span>
+    </a>
+    <nav class="nav-links">
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="#build">Build</a>
+      <a href="https://github.com/rohitkusharma/ScrollCraft" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="hero-icon">
+        <img src="app-icon.svg" alt="ScrollCraft macOS App Icon" width="112" height="112" />
+      </div>
+      <div class="badge" id="version-badge">macOS 13+ &middot; Apple Silicon &amp; Intel &middot; <span id="release-tag">v2.2.0</span></div>
+      <h1>Precision scrolling control for <span class="gradient-text">every input device</span>.</h1>
+      <p class="subtitle">
+        Keep Natural scrolling on your Trackpad and Classic scrolling on your Mouse, customize Chromium 2-finger swipe navigation, and add smooth Windows-style middle-click &amp; 3-finger tap auto-scroll across macOS.
+      </p>
+      <div class="cta-row">
+        <a id="download-btn" class="btn btn-primary" href="https://github.com/rohitkusharma/ScrollCraft/releases/download/v2.2.0/ScrollCraft-2.2.0.dmg">
+          Download ScrollCraft-2.2.0.dmg
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/rohitkusharma/ScrollCraft/releases" target="_blank" rel="noopener">
+          All Releases
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/rohitkusharma/ScrollCraft" target="_blank" rel="noopener">
+          Source Code
+        </a>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <h2>Features</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>Per-Device Natural Scrolling</h3>
+          <p>Configure Vertical and Horizontal scroll directions independently for Trackpad and Mouse (<code>System</code>, <code>Natural</code>, or <code>Classic</code>) with persistent per-device profiles.</p>
+        </article>
+        <article class="card">
+          <h3>Chromium Trackpad Swipe Toggle</h3>
+          <p>Switch trackpad 2-finger history navigation between <strong>Left &rarr; Back / Right &rarr; Forward</strong> and the reverse in Brave, Chrome, and Edge while keeping horizontal content scrolling Natural.</p>
+        </article>
+        <article class="card">
+          <h3>Smart HID Device Filtering</h3>
+          <p>Detects connected mice and trackpads via IOKit HID, automatically filtering out keyboard-only 2.4G receivers until genuine pointer movement or scrolling occurs.</p>
+        </article>
+        <article class="card">
+          <h3>120 Hz Smooth Mouse Wheel</h3>
+          <p>Interpolates discrete notched mouse wheel detents into fluid pixel scrolling and lets you tune scroll speed from <code>0.25x</code> to <code>4.0x</code> per device.</p>
+        </article>
+        <article class="card">
+          <h3>Middle-Click &amp; 3-Finger Tap Auto-Scroll</h3>
+          <p>Quick middle-click or 3-finger trackpad tap toggles sticky auto-scroll; hold &amp; drag scrolls temporarily and stops on release with distance-based acceleration.</p>
+        </article>
+        <article class="card">
+          <h3>Smart Passthrough &amp; Exclusions</h3>
+          <p>Preserves middle-click on browser links (<code>AXLink</code>) and tabs (<code>AXTab</code>), excludes 3D/CAD apps from a system app picker, and renders a resizable floating reticle.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="install" class="section">
+      <h2>First Launch &amp; Permissions</h2>
+      <div class="steps-card">
+        <ol>
+          <li>Download the latest <code>ScrollCraft-*.dmg</code> above, open it, and drag <strong>ScrollCraft.app</strong> into <strong>/Applications</strong>.</li>
+          <li>
+            Because public GitHub releases are ad-hoc signed, if macOS Gatekeeper flags the app on first launch, open <strong>System Settings &rarr; Privacy &amp; Security &rarr; Open Anyway</strong>, or run:
+            <pre><code>xattr -cr /Applications/ScrollCraft.app</code></pre>
+          </li>
+          <li>Launch <strong>ScrollCraft</strong>, click the circular ScrollCraft icon in your menu bar, and choose <strong>Grant Permission &amp; Open Settings</strong>.</li>
+          <li>Enable <strong>ScrollCraft</strong> under <strong>System Settings &rarr; Privacy &amp; Security &rarr; Accessibility</strong>.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="build" class="section">
+      <h2>Build From Source</h2>
+      <div class="steps-card">
+        <pre><code>git clone https://github.com/rohitkusharma/ScrollCraft.git
+cd ScrollCraft
+
+# Run unit tests
+swift test --disable-sandbox -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing
+
+# Build ScrollCraft.app into ./dist/ScrollCraft.app
+./scripts/build_app.sh
+
+# Package ./dist/ScrollCraft-&lt;version&gt;.dmg
+CODESIGN_IDENTITY="-" ./scripts/build_dmg.sh</code></pre>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>ScrollCraft &middot; MIT License &middot; <a href="https://github.com/rohitkusharma/ScrollCraft" target="_blank" rel="noopener">github.com/rohitkusharma/ScrollCraft</a></p>
+  </footer>
+
+  <script>
+    (async () => {
+      try {
+        const res = await fetch("https://api.github.com/repos/rohitkusharma/ScrollCraft/releases/latest");
+        if (!res.ok) return;
+        const release = await res.json();
+        const dmg = (release.assets || []).find((a) => a.name && a.name.endsWith(".dmg"));
+        if (release.tag_name) {
+          document.getElementById("release-tag").textContent = release.tag_name;
+        }
+        if (dmg && dmg.browser_download_url) {
+          const btn = document.getElementById("download-btn");
+          btn.href = dmg.browser_download_url;
+          btn.textContent = `Download ${dmg.name}`;
+        }
+      } catch (_) {
+        // Keep static fallback link if GitHub API is unreachable.
+      }
+    })();
+  </script>
+</body>
+</html>

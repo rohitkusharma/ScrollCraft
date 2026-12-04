@@ -1,12 +1,18 @@
+// File: AppCoordinator.swift (Module: ScrollCraft)
+// Main-actor coordinator wiring ScrollCraftSettings, HIDDeviceTracker, ReticleWindowController,
+// ScrollEngine, Accessibility polling, installed app discovery, and active-app tracking together.
+
 import AppKit
 import Combine
 import Foundation
 import ScrollCraftCore
 
+/// Top-level navigation tabs inside the menu bar popover.
 public enum MenuBarTab: String, CaseIterable, Sendable {
     case devices = "devices"
     case autoScroll = "autoScroll"
 
+    /// Segment display label shown at the top of `MenuBarView`.
     public var title: String {
         switch self {
         case .devices: return "Scroll Devices"
@@ -15,15 +21,19 @@ public enum MenuBarTab: String, CaseIterable, Sendable {
     }
 }
 
+/// Orchestrates app runtime state, permissions, device list selection, exclusions, and engine callbacks.
 @MainActor
 public final class AppCoordinator: ObservableObject {
+    /// Observable persisted preferences and device profiles.
     public let settings: ScrollCraftSettings
+    /// Non-activating reticle HUD controller displayed during active auto-scroll.
     private let reticleController: ReticleWindowController
+    /// IOKit HID monitor identifying trackpad vs mouse hardware.
     private let hidTracker: HIDDeviceTracker
+    /// CoreGraphics event tap and scrolling synthesis engine.
     private let engine: ScrollEngine
 
     @Published public private(set) var isAccessibilityGranted: Bool
-    @Published public private(set) var isInputMonitoringGranted: Bool
     @Published public private(set) var isTapRunning: Bool = false
     @Published public private(set) var isScrollingActive: Bool = false
     @Published public private(set) var lastExternalAppName: String?
@@ -39,6 +49,7 @@ public final class AppCoordinator: ObservableObject {
     private var workspaceTask: Task<Void, Never>?
     private var installedAppsTask: Task<Void, Never>?
 
+    /// Initializes core subsystems, registers callbacks, and starts Accessibility/workspace observers.
     public init() {
         let settings = ScrollCraftSettings()
         let reticle = ReticleWindowController(reticleSize: settings.reticleSize)
@@ -47,8 +58,8 @@ public final class AppCoordinator: ObservableObject {
         self.reticleController = reticle
         self.hidTracker = hidTracker
         self.isAccessibilityGranted = AccessibilityInspector.isTrusted(promptIfNeeded: false)
-        self.isInputMonitoringGranted = AccessibilityInspector.isInputMonitoringGranted()
 
+        // Bridge background engine lifecycle events back onto the MainActor UI and HUD.
         weak var weakSelf: AppCoordinator?
         let callbacks = EngineCallbacks(
             onActivated: { anchor, verticalOnly in
@@ -74,6 +85,7 @@ public final class AppCoordinator: ObservableObject {
         )
         weakSelf = self
 
+        // Observe connected pointing devices and persist mouse verification from real pointer input.
         hidTracker.onDevicesChanged = { [weak self] devices in
             self?.handleConnectedDevicesChanged(devices)
         }
@@ -85,11 +97,13 @@ public final class AppCoordinator: ObservableObject {
         }
         hidTracker.start()
 
+        // Push settings mutations immediately to both the reticle window and scroll engine.
         settings.onConfigChanged = { [weak self] newConfig in
             self?.reticleController.updateSize(newConfig.reticleSize)
             self?.engine.updateConfig(newConfig)
         }
 
+        // Seed the last external foreground application so quick-exclusion works right away.
         if let frontApp = NSWorkspace.shared.frontmostApplication,
            frontApp.bundleIdentifier != Bundle.main.bundleIdentifier {
             lastExternalAppName = frontApp.localizedName
@@ -97,6 +111,7 @@ public final class AppCoordinator: ObservableObject {
             engine.updateFrontmostBundleID(frontApp.bundleIdentifier)
         }
 
+        // Watch app activation notifications to keep exclusions and quick-exclude button current.
         workspaceTask = Task { [weak self] in
             let notifications = NSWorkspace.shared.notificationCenter.notifications(
                 named: NSWorkspace.didActivateApplicationNotification
@@ -127,6 +142,7 @@ public final class AppCoordinator: ObservableObject {
         hidTracker.stop()
     }
 
+    /// Prompts for Accessibility permission (or opens System Settings) and polls until granted.
     public func requestAccessibilityPermission() {
         let trusted = AccessibilityInspector.isTrusted(promptIfNeeded: true)
         isAccessibilityGranted = trusted
@@ -138,21 +154,13 @@ public final class AppCoordinator: ObservableObject {
         }
     }
 
-    public func requestInputMonitoringPermission() {
-        let granted = AccessibilityInspector.requestInputMonitoringPermission()
-        isInputMonitoringGranted = granted
-        if !granted {
-            AccessibilityInspector.openInputMonitoringSettings()
-            startPermissionPolling()
-        }
-    }
-
+    /// Re-checks Accessibility trust and macOS global Natural Scrolling state when popover opens.
     public func refreshPermissionStates() {
         isAccessibilityGranted = AccessibilityInspector.isTrusted(promptIfNeeded: false)
-        isInputMonitoringGranted = AccessibilityInspector.isInputMonitoringGranted()
         settings.refreshSystemNaturalScrolling()
     }
 
+    /// Returns all visible connected devices, disconnected saved profiles, and fallback profiles for the picker.
     public func selectableDeviceProfiles() -> [DeviceScrollProfile] {
         let ignored = Set(settings.ignoredDeviceIDs)
         var list: [DeviceScrollProfile] = connectedDevices
@@ -171,6 +179,7 @@ public final class AppCoordinator: ObservableObject {
         return list
     }
 
+    /// Hides a non-trackpad external device ID (e.g. an unwanted receiver) from the device selector.
     public func hideDevice(id: String) {
         guard id != "builtin:trackpad", !id.hasPrefix("fallback:") else { return }
         if !settings.ignoredDeviceIDs.contains(id) {
@@ -182,11 +191,13 @@ public final class AppCoordinator: ObservableObject {
         }
     }
 
+    /// Clears hidden device filters so all detected devices appear in the picker again.
     public func restoreHiddenDevices() {
         settings.ignoredDeviceIDs = []
         handleConnectedDevicesChanged(connectedDevices)
     }
 
+    /// Resolves the `DeviceScrollProfile` currently selected in the Scroll Devices card.
     public func currentSelectedProfile() -> DeviceScrollProfile {
         let all = selectableDeviceProfiles()
         if let match = all.first(where: { $0.id == selectedDeviceID }) {
@@ -195,6 +206,7 @@ public final class AppCoordinator: ObservableObject {
         return all.first ?? settings.trackpadFallbackProfile
     }
 
+    /// Formats a status subtitle (`Kind · Transport` or fallback/disconnected description) for the active device card.
     public func deviceSubtitle(for profile: DeviceScrollProfile) -> String {
         if profile.id == DeviceScrollProfile.defaultTrackpadFallback().id ||
             profile.id == DeviceScrollProfile.defaultMouseFallback().id {
@@ -206,17 +218,20 @@ public final class AppCoordinator: ObservableObject {
         return "\(profile.kind.displayName) · Disconnected"
     }
 
+    /// Toggles exclusion of the most recently active non-ScrollCraft application.
     public func toggleLastExternalAppExclusion() {
         guard let bundleID = lastExternalBundleID else { return }
         toggleExcludedBundleID(bundleID)
     }
 
+    /// Adds a trimmed bundle identifier to the excluded-apps list if not already present.
     public func addExcludedBundleID(_ bundleID: String) {
         let trimmed = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !settings.excludedBundleIDs.contains(trimmed) else { return }
         settings.excludedBundleIDs.append(trimmed)
     }
 
+    /// Toggles presence of `bundleID` in `excludedBundleIDs`.
     public func toggleExcludedBundleID(_ bundleID: String) {
         if let idx = settings.excludedBundleIDs.firstIndex(of: bundleID) {
             settings.excludedBundleIDs.remove(at: idx)
@@ -225,14 +240,17 @@ public final class AppCoordinator: ObservableObject {
         }
     }
 
+    /// Removes `bundleID` from `excludedBundleIDs`.
     public func removeExcludedBundleID(_ bundleID: String) {
         settings.excludedBundleIDs.removeAll { $0 == bundleID }
     }
 
+    /// Looks up the display name for an excluded bundle ID.
     public func excludedAppDisplayName(for bundleID: String) -> String? {
         InstalledAppDiscovery.displayName(forBundleID: bundleID, installedApps: installedApps)
     }
 
+    /// Asynchronously scans `/Applications` and `~/Applications` to populate the app picker menu.
     public func refreshInstalledApps() {
         installedAppsTask?.cancel()
         let currentBundleID = Bundle.main.bundleIdentifier
@@ -245,6 +263,7 @@ public final class AppCoordinator: ObservableObject {
         }
     }
 
+    /// Updates `connectedDevices` and keeps `selectedDeviceID` pointing at a valid visible device.
     private func handleConnectedDevicesChanged(_ devices: [InputDeviceInfo]) {
         connectedDevices = devices
         let availableIDs = Set(selectableDeviceProfiles().map(\.id))
@@ -256,17 +275,17 @@ public final class AppCoordinator: ObservableObject {
         }
     }
 
+    /// Starts the CoreGraphics event tap immediately if trusted, or begins 1-second permission polling.
     private func startIfPermittedOrPoll() {
         isAccessibilityGranted = AccessibilityInspector.isTrusted(promptIfNeeded: false)
-        isInputMonitoringGranted = AccessibilityInspector.isInputMonitoringGranted()
         if isAccessibilityGranted {
             _ = engine.start()
-        }
-        if !isAccessibilityGranted || !isInputMonitoringGranted {
+        } else {
             startPermissionPolling()
         }
     }
 
+    /// Polls Accessibility trust every second until granted, then starts `ScrollEngine` and exits.
     private func startPermissionPolling() {
         permissionPollTask?.cancel()
         permissionPollTask = Task { [weak self] in
@@ -274,13 +293,9 @@ public final class AppCoordinator: ObservableObject {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, !Task.isCancelled else { return }
                 let trusted = AccessibilityInspector.isTrusted(promptIfNeeded: false)
-                let inputGranted = AccessibilityInspector.isInputMonitoringGranted()
                 self.isAccessibilityGranted = trusted
-                self.isInputMonitoringGranted = inputGranted
                 if trusted {
                     _ = self.engine.start()
-                }
-                if trusted && inputGranted {
                     return
                 }
             }

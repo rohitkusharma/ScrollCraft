@@ -1,8 +1,13 @@
+// File: ScrollCraftTests.swift (Module: ScrollCraftTests)
+// Swift Testing suites verifying ScrollMath, ScrollStateMachine, ReticleMetrics, Settings persistence,
+// per-device direction & Chromium swipe flag math, InstalledAppDiscovery, and ThreeFingerTapDetector.
+
 import CoreGraphics
 import Foundation
 import Testing
 @testable import ScrollCraftCore
 
+/// Verifies velocity curves, deadzone thresholds, axis snapping, and coordinate conversion.
 @Suite("ScrollMath Tests")
 struct ScrollMathTests {
     @Test("Deadzone returns zero velocity")
@@ -79,6 +84,7 @@ struct ScrollMathTests {
     }
 }
 
+/// Verifies auto-scroll state transitions for click-toggle, hold-drag, smart passthrough, exclusions, and Escape.
 @Suite("ScrollStateMachine Tests")
 struct ScrollStateMachineTests {
     @Test("Quick middle click toggles sticky mode and left click cancels cleanly")
@@ -179,6 +185,7 @@ struct ScrollStateMachineTests {
     }
 }
 
+/// Verifies reticle geometry scaling, UserDefaults persistence, direction math, app discovery, and 3-finger tap detection.
 @Suite("Reticle Size & Settings Tests")
 struct ReticleSizeTests {
     @Test("ReticleMetrics scales proportionally and clamps out-of-range sizes")

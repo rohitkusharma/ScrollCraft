@@ -2,10 +2,14 @@
 
 Per-device scrolling control and Windows-style middle-click auto-scroll utility for macOS, built with Swift, AppKit, SwiftUI, CoreGraphics, and IOKit HID.
 
+- **Deployment / Download Page:** https://rohitkusharma.github.io/ScrollCraft/
+- **GitHub Releases:** https://github.com/rohitkusharma/ScrollCraft/releases
+
 ## Features
 
 ### Per-Device Scrolling
 - **Independent Natural Scrolling (Vertical & Horizontal)**: Enable Natural scrolling on your Trackpad while keeping Classic scrolling on your Mouse (or vice versa), with `System` / `Natural` / `Classic` modes per device that stay accurate regardless of macOS global settings.
+- **Chromium Browser Swipe Toggle**: Switch trackpad 2-finger swipe navigation between **2-finger drag left → Back / right → Forward** and **left → Forward / right → Back** in Chromium-based browsers (Brave, Chrome, Edge) while keeping horizontal scrolling Natural.
 - **Individual HID Device Profiles**: Discovers connected mice and trackpads (automatically filtering out keyboard-only 2.4G/combo receivers until real mouse input is detected, plus a Hide/Show option) with persistent per-device profiles and automatic fallback rules.
 - **Per-Device Scroll Speed**: Tune scroll sensitivity (`0.25x–4.0x`) per device.
 - **Smooth Wheel Scrolling**: Optional 120 Hz pixel interpolation for discrete notched mouse wheels.
@@ -26,19 +30,25 @@ Per-device scrolling control and Windows-style middle-click auto-scroll utility 
 
 ```bash
 # Run unit tests
-swift test --disable-sandbox
+swift test --disable-sandbox -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing
 
 # Build release ScrollCraft.app bundle into ./dist/ScrollCraft.app
+# Automatically signs with local Keychain cert "ScrollCraft Local" if present, else ad-hoc "-"
 ./scripts/build_app.sh
 
-# Package ScrollCraft-<version>.dmg into ./dist/
-./scripts/build_dmg.sh
+# Optionally override signing identity (e.g., ad-hoc for public distribution)
+CODESIGN_IDENTITY="-" ./scripts/build_dmg.sh
 ```
+
+> **Tip for local builders:** Creating a self-signed **Code Signing** certificate named `ScrollCraft Local` in **Keychain Access** (`Always Trust` for Code Signing) allows [build_app.sh](scripts/build_app.sh) to sign with a stable certificate identity so macOS preserves Accessibility permissions across your own local rebuilds.
 
 ## First Launch & Permissions
 
-1. Open `dist/ScrollCraft.app` (or move `ScrollCraft.app` into `/Applications` first).
-2. Click the ScrollCraft icon in the macOS menu bar and choose **Grant Permission & Open Settings**.
-3. Enable **ScrollCraft** in **System Settings → Privacy & Security → Accessibility**.
-4. *(Recommended for multiple mice)* Click **Enable Input Monitoring** in the menu bar popover (or enable **ScrollCraft** in **System Settings → Privacy & Security → Input Monitoring**) so ScrollCraft can tell individual USB/Bluetooth mice apart.
+1. Download the latest `ScrollCraft-<version>.dmg` from the [GitHub Releases](https://github.com/rohitkusharma/ScrollCraft/releases) page (or build `dist/ScrollCraft.app`) and drag `ScrollCraft.app` into `/Applications`.
+2. If macOS Gatekeeper flags the un-notarized download on first launch, open **System Settings → Privacy & Security → Open Anyway**, or run:
+   ```bash
+   xattr -cr /Applications/ScrollCraft.app
+   ```
+3. Launch **ScrollCraft**, click the circular ScrollCraft icon in the macOS menu bar, and choose **Grant Permission & Open Settings**.
+4. Enable **ScrollCraft** in **System Settings → Privacy & Security → Accessibility**.
 5. ScrollCraft activates automatically as soon as Accessibility permission is granted.

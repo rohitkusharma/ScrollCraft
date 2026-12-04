@@ -1,12 +1,18 @@
+// File: ScrollStateMachine.swift (Module: ScrollCraftCore)
+// Pure state machine governing middle-click auto-scroll triggers (click-to-toggle, hold-to-scroll,
+// smart link/tab passthrough, external 3-finger tap toggle, and clean cancellation).
+
 import CoreGraphics
 import Foundation
 
+/// Active lifecycle state of the middle-click / 3-finger tap auto-scroll interaction.
 public enum ScrollModeState: Equatable, Sendable {
     case idle
     case pendingMiddlePress(anchor: CGPoint, pressTimeMs: UInt64, isPassthroughTarget: Bool)
     case holdActive(anchor: CGPoint, current: CGPoint)
     case stickyActive(anchor: CGPoint, current: CGPoint)
 
+    /// Returns `true` while auto-scroll timer should emit continuous scroll events.
     public var isScrollingActive: Bool {
         switch self {
         case .holdActive, .stickyActive:
@@ -16,6 +22,7 @@ public enum ScrollModeState: Equatable, Sendable {
         }
     }
 
+    /// Anchor coordinate where auto-scroll was initiated, if not `.idle`.
     public var anchorPoint: CGPoint? {
         switch self {
         case .idle:
@@ -27,6 +34,7 @@ public enum ScrollModeState: Equatable, Sendable {
         }
     }
 
+    /// Most recent pointer coordinate during `.holdActive` or `.stickyActive`.
     public var currentPoint: CGPoint? {
         switch self {
         case .idle, .pendingMiddlePress:
@@ -38,23 +46,28 @@ public enum ScrollModeState: Equatable, Sendable {
     }
 }
 
+/// Decision returned to the CoreGraphics event tap for a mouse or key event.
 public enum StateAction: Equatable, Sendable {
     case passThrough
     case consume
     case consumeAndReplayMiddleClick(at: CGPoint)
 }
 
+/// Deterministic state machine tracking middle-button presses, drag distances, timers, and cancellation.
 public final class ScrollStateMachine {
     public private(set) var state: ScrollModeState = .idle
+    /// Tracks a mouse button whose press cancelled sticky/hold mode so its matching release is also swallowed.
     private var suppressedMouseUpButton: Int64?
 
     public init() {}
 
+    /// Resets the state machine back to `.idle` and clears any pending button suppression.
     public func reset() {
         state = .idle
         suppressedMouseUpButton = nil
     }
 
+    /// Updates whether the pending middle-click landed on a link, tab, or passthrough element.
     public func updatePendingPassthrough(_ isPassthrough: Bool) {
         if case .pendingMiddlePress(let anchor, let pressTimeMs, _) = state {
             state = .pendingMiddlePress(
@@ -65,6 +78,7 @@ public final class ScrollStateMachine {
         }
     }
 
+    /// Handles middle mouse button press events, returning whether to pass through or enter/exit auto-scroll.
     public func handleMiddleDown(
         at point: CGPoint,
         nowMs: UInt64,
@@ -80,6 +94,7 @@ public final class ScrollStateMachine {
 
         switch state {
         case .stickyActive:
+            // Clicking middle mouse again exits sticky mode and suppresses the matching mouse-up.
             state = .idle
             suppressedMouseUpButton = 2
             return .consume
@@ -89,10 +104,12 @@ public final class ScrollStateMachine {
             return .consume
 
         case .idle:
+            // Fast path when hold-only mode has smart passthrough disabled: activate immediately.
             if config.triggerMode == .holdOnly && !config.smartPassthrough {
                 state = .holdActive(anchor: point, current: point)
                 return .consume
             }
+            // Otherwise stage in `.pendingMiddlePress` until drag/timer/release clarifies intent.
             state = .pendingMiddlePress(
                 anchor: point,
                 pressTimeMs: nowMs,
@@ -102,11 +119,13 @@ public final class ScrollStateMachine {
         }
     }
 
+    /// Handles middle mouse button release events, choosing between sticky toggle, passthrough replay, or idle.
     public func handleMiddleUp(
         at point: CGPoint,
         nowMs: UInt64,
         config: EngineConfig
     ) -> StateAction {
+        // Absorb the release of a click that already cancelled active auto-scroll.
         if suppressedMouseUpButton == 2 {
             suppressedMouseUpButton = nil
             return .consume
@@ -117,6 +136,7 @@ public final class ScrollStateMachine {
             return .passThrough
 
         case .holdActive:
+            // Holding stops scrolling immediately upon release.
             state = .idle
             return .consume
 
@@ -130,6 +150,7 @@ public final class ScrollStateMachine {
             switch config.triggerMode {
             case .holdOnly:
                 state = .idle
+                // Replay quick stationary middle-clicks when smart passthrough is enabled.
                 if config.smartPassthrough && elapsedMs < UInt64(config.holdThresholdMs) && dist <= config.deadzoneRadius {
                     return .consumeAndReplayMiddleClick(at: anchor)
                 }
@@ -148,6 +169,7 @@ public final class ScrollStateMachine {
                     state = .idle
                     return .consumeAndReplayMiddleClick(at: anchor)
                 }
+                // Quick stationary clicks enter sticky mode; slower releases end cleanly.
                 if elapsedMs < UInt64(config.holdThresholdMs) && dist <= config.deadzoneRadius {
                     state = .stickyActive(anchor: anchor, current: point)
                 } else {
@@ -158,6 +180,7 @@ public final class ScrollStateMachine {
         }
     }
 
+    /// Transitions `.pendingMiddlePress` to `.holdActive` once the hold threshold timer expires.
     public func handleHoldTimerFired(currentPoint: CGPoint, config: EngineConfig) -> Bool {
         guard config.isEnabled else {
             state = .idle
@@ -176,6 +199,7 @@ public final class ScrollStateMachine {
         }
     }
 
+    /// Tracks pointer coordinates and promotes `.pendingMiddlePress` to `.holdActive` if dragged past deadzone.
     public func handleMouseMove(at point: CGPoint, config: EngineConfig) {
         switch state {
         case .idle:
@@ -198,6 +222,7 @@ public final class ScrollStateMachine {
         }
     }
 
+    /// Cancels active auto-scroll when left or right mouse buttons are clicked, swallowing the click.
     public func handleNonMiddleMouseDown(buttonNumber: Int64) -> StateAction {
         switch state {
         case .stickyActive:
@@ -213,6 +238,7 @@ public final class ScrollStateMachine {
         }
     }
 
+    /// Absorbs the release event matching a cancelling non-middle mouse click.
     public func handleNonMiddleMouseUp(buttonNumber: Int64) -> StateAction {
         if suppressedMouseUpButton == buttonNumber {
             suppressedMouseUpButton = nil
@@ -221,6 +247,7 @@ public final class ScrollStateMachine {
         return .passThrough
     }
 
+    /// Cancels active or pending auto-scroll when the user presses Escape.
     public func handleEscapeKeyDown() -> StateAction {
         switch state {
         case .stickyActive, .holdActive, .pendingMiddlePress:

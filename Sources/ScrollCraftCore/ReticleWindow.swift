@@ -1,13 +1,19 @@
+// File: ReticleWindow.swift (Module: ScrollCraftCore)
+// Non-activating floating AppKit overlay panel and CoreGraphics vector view rendering
+// the auto-scroll origin reticle and live directional arrows.
+
 import AppKit
 import CoreGraphics
 import Foundation
 
+/// Computed layout metrics scaling the reticle disc, strokes, and outer shadow canvas cleanly.
 public struct ReticleMetrics: Sendable, Equatable {
     public let diameter: CGFloat
     public let radius: CGFloat
     public let scale: CGFloat
     public let panelSize: CGFloat
 
+    /// Clamps requested diameter to `[16, 80]` pt and derives proportional scale and panel bounds.
     public static func forDiameter(_ diameter: Double) -> ReticleMetrics {
         let clamped = CGFloat(min(max(diameter, 16.0), 80.0))
         let radius = clamped / 2.0
@@ -23,11 +29,13 @@ public struct ReticleMetrics: Sendable, Equatable {
     }
 }
 
+/// Manages the borderless, click-through `NSPanel` displaying the auto-scroll anchor reticle.
 @MainActor
 public final class ReticleWindowController {
     private let panel: NSPanel
     private let reticleView: ReticleView
 
+    /// Creates an offscreen transparent `NSPanel` visible across all macOS Spaces and full-screen apps.
     public init(reticleSize: Double = 30.0) {
         let metrics = ReticleMetrics.forDiameter(reticleSize)
         let size = metrics.panelSize
@@ -53,6 +61,7 @@ public final class ReticleWindowController {
         self.reticleView = view
     }
 
+    /// Updates reticle diameter dynamically, preserving the anchor center if currently visible.
     public func updateSize(_ diameter: Double) {
         let metrics = ReticleMetrics.forDiameter(diameter)
         guard reticleView.metrics != metrics else { return }
@@ -73,6 +82,7 @@ public final class ReticleWindowController {
         reticleView.needsDisplay = true
     }
 
+    /// Translates Quartz pointer coordinates to Cocoa screen coordinates and displays the reticle centered there.
     public func show(atQuartzPoint point: CGPoint, verticalOnly: Bool) {
         let primaryHeight = primaryScreenHeight()
         let cocoaPoint = ScrollMath.quartzToCocoa(point: point, primaryScreenHeight: primaryHeight)
@@ -88,6 +98,7 @@ public final class ReticleWindowController {
         panel.orderFrontRegardless()
     }
 
+    /// Redraws directional chevron highlights when pointer movement crosses an axis threshold.
     public func updateDirection(_ direction: ReticleDirection, verticalOnly: Bool) {
         guard panel.isVisible else { return }
         if reticleView.direction != direction || reticleView.verticalOnly != verticalOnly {
@@ -97,12 +108,14 @@ public final class ReticleWindowController {
         }
     }
 
+    /// Hides the reticle window when auto-scroll returns to idle.
     public func hide() {
         if panel.isVisible {
             panel.orderOut(nil)
         }
     }
 
+    /// Resolves the primary display height used as the reference origin for Quartz Y-flipping.
     private func primaryScreenHeight() -> CGFloat {
         if let primary = NSScreen.screens.first(where: { $0.frame.origin == .zero }) {
             return primary.frame.height
@@ -111,6 +124,7 @@ public final class ReticleWindowController {
     }
 }
 
+/// Custom CoreGraphics `NSView` drawing the translucent reticle disc, rim, center dot, and directional arrows.
 private final class ReticleView: NSView {
     var direction: ReticleDirection = .idle
     var verticalOnly: Bool = false
@@ -174,6 +188,7 @@ private final class ReticleView: NSView {
         }
     }
 
+    /// Draws one directional triangle rotated around `center`, glowing cyan when `active`.
     private func drawArrow(ctx: CGContext, center: CGPoint, angle: CGFloat, scale: CGFloat, active: Bool) {
         ctx.saveGState()
         ctx.translateBy(x: center.x, y: center.y)

@@ -1,11 +1,18 @@
+// File: Settings.swift (Module: ScrollCraftCore)
+// Defines configuration models (`TriggerMode`, `ScrollAxes`, `EngineConfig`) and `ScrollCraftSettings`,
+// which persists user preferences in `UserDefaults`, manages Launch at Login, and observes macOS
+// Natural Scrolling changes.
+
 import Foundation
 import ServiceManagement
 
+/// Controls how middle mouse clicks initiate or sustain auto-scroll mode.
 public enum TriggerMode: String, CaseIterable, Codable, Sendable {
     case both = "both"
     case toggleOnly = "toggleOnly"
     case holdOnly = "holdOnly"
 
+    /// Human-readable option name shown in the Trigger Mode menu.
     public var displayName: String {
         switch self {
         case .both: return "Smart (Click Toggle + Hold)"
@@ -15,10 +22,12 @@ public enum TriggerMode: String, CaseIterable, Codable, Sendable {
     }
 }
 
+/// Constrains auto-scroll panning to both axes or vertical only.
 public enum ScrollAxes: String, CaseIterable, Codable, Sendable {
     case omnidirectional = "omnidirectional"
     case verticalOnly = "verticalOnly"
 
+    /// Human-readable label shown in the Scroll Axes segmented picker.
     public var displayName: String {
         switch self {
         case .omnidirectional: return "Vertical & Horizontal"
@@ -27,6 +36,7 @@ public enum ScrollAxes: String, CaseIterable, Codable, Sendable {
     }
 }
 
+/// Immutable thread-safe snapshot of all runtime settings read by `ScrollEngine`.
 public struct EngineConfig: Sendable, Equatable {
     public var isEnabled: Bool
     public var autoScrollEnabled: Bool
@@ -91,8 +101,10 @@ public struct EngineConfig: Sendable, Equatable {
     }
 }
 
+/// Main-actor observable store backing ScrollCraft preferences, per-device rules, and Login Item status.
 @MainActor
 public final class ScrollCraftSettings: ObservableObject {
+    /// Centralized `UserDefaults` storage keys.
     private enum Keys {
         static let isEnabled = "isEnabled"
         static let autoScrollEnabled = "autoScrollEnabled"
@@ -186,6 +198,7 @@ public final class ScrollCraftSettings: ObservableObject {
 
     public var onConfigChanged: ((EngineConfig) -> Void)?
 
+    /// Initializes all published properties from `defaults` and subscribes to macOS scroll-direction changes.
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
 
@@ -289,6 +302,7 @@ public final class ScrollCraftSettings: ObservableObject {
             self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
         }
 
+        // Re-sync cached system preference whenever user toggles Natural Scrolling in System Settings.
         naturalScrollObserver = DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name("AppleSwipeScrollDirectionDidChange"),
             object: nil,
@@ -306,6 +320,7 @@ public final class ScrollCraftSettings: ObservableObject {
         }
     }
 
+    /// Re-reads macOS's global Natural Scrolling boolean and notifies `ScrollEngine` if it changed.
     public func refreshSystemNaturalScrolling() {
         let current = SystemScrollPreferences.isNaturalScrollingEnabled()
         if systemNaturalScrolling != current {
@@ -313,6 +328,7 @@ public final class ScrollCraftSettings: ObservableObject {
         }
     }
 
+    /// Returns the persisted profile for `device`, or computes default rules for its `DeviceKind`.
     public func profile(for device: InputDeviceInfo) -> DeviceScrollProfile {
         if let existing = deviceProfiles[device.id] {
             return existing
@@ -320,6 +336,7 @@ public final class ScrollCraftSettings: ObservableObject {
         return DeviceScrollProfile.defaultProfile(for: device)
     }
 
+    /// Saves edits to either the Trackpad/Mouse fallback rule or an exact HID device profile.
     public func updateProfile(_ profile: DeviceScrollProfile) {
         if profile.id == DeviceScrollProfile.defaultTrackpadFallback().id {
             trackpadFallbackProfile = profile
@@ -330,6 +347,7 @@ public final class ScrollCraftSettings: ObservableObject {
         }
     }
 
+    /// Restores a single device or fallback profile back to factory defaults.
     public func resetProfile(forID id: String, kind: DeviceKind, name: String) {
         if id == DeviceScrollProfile.defaultTrackpadFallback().id {
             trackpadFallbackProfile = .defaultTrackpadFallback()
@@ -349,6 +367,7 @@ public final class ScrollCraftSettings: ObservableObject {
         }
     }
 
+    /// Registers or unregisters ScrollCraft as a macOS Login Item via `SMAppService`.
     public func setLaunchAtLogin(_ enabled: Bool) {
         guard Bundle.main.bundleURL.pathExtension == "app" else {
             launchAtLogin = false
@@ -366,6 +385,7 @@ public final class ScrollCraftSettings: ObservableObject {
         }
     }
 
+    /// Resets all feature toggles, sliders, per-device overrides, and hidden-device filters to defaults.
     public func resetDefaults() {
         isEnabled = true
         autoScrollEnabled = true
@@ -387,6 +407,7 @@ public final class ScrollCraftSettings: ObservableObject {
         ignoredDeviceIDs = []
     }
 
+    /// Materializes a `Sendable` snapshot for `ScrollEngine` consumption off the main actor.
     public var engineConfig: EngineConfig {
         EngineConfig(
             isEnabled: isEnabled,
@@ -411,15 +432,18 @@ public final class ScrollCraftSettings: ObservableObject {
         )
     }
 
+    /// Pushes the updated `EngineConfig` snapshot to the registered listener (`AppCoordinator`).
     private func notifyChange() {
         onConfigChanged?(engineConfig)
     }
 
+    /// Encodes a `Codable` profile or map to JSON Data in `UserDefaults`.
     private func saveCodable<T: Encodable>(_ value: T, forKey key: String) {
         guard let data = try? JSONEncoder().encode(value) else { return }
         defaults.set(data, forKey: key)
     }
 
+    /// Decodes persisted JSON Data from `UserDefaults`, returning `nil` if absent or malformed.
     private static func loadCodable<T: Decodable>(_ type: T.Type, from defaults: UserDefaults, key: String) -> T? {
         guard let data = defaults.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(type, from: data)

@@ -1,10 +1,16 @@
+// File: DeviceScrollSettings.swift (Module: ScrollCraftCore)
+// Data models and pure math for per-device scroll rules, macOS global Natural Scrolling sync,
+// Chromium swipe inversion flags, and CGEvent delta transformations.
+
 import CoreGraphics
 import Foundation
 
+/// High-level hardware category used for icon presentation and fallback rules.
 public enum DeviceKind: String, Codable, Sendable, Equatable {
     case trackpad
     case mouse
 
+    /// Human-readable device category title shown in the UI.
     public var displayName: String {
         switch self {
         case .trackpad: return "Trackpad"
@@ -12,6 +18,7 @@ public enum DeviceKind: String, Codable, Sendable, Equatable {
         }
     }
 
+    /// SF Symbol name representing the device type in device pickers.
     public var symbolName: String {
         switch self {
         case .trackpad: return "rectangle.and.hand.point.up.left"
@@ -20,11 +27,13 @@ public enum DeviceKind: String, Codable, Sendable, Equatable {
     }
 }
 
+/// Direction override mode relative to macOS's global Natural Scrolling preference.
 public enum ScrollDirectionMode: String, CaseIterable, Codable, Sendable {
     case system = "system"
     case natural = "natural"
     case classic = "classic"
 
+    /// Segment label shown in the Scroll Devices control card.
     public var displayName: String {
         switch self {
         case .system: return "System"
@@ -34,6 +43,7 @@ public enum ScrollDirectionMode: String, CaseIterable, Codable, Sendable {
     }
 }
 
+/// Persistent per-device scroll customization profile (for an exact HID device or fallback).
 public struct DeviceScrollProfile: Identifiable, Codable, Sendable, Equatable {
     public let id: String
     public var deviceName: String
@@ -44,6 +54,7 @@ public struct DeviceScrollProfile: Identifiable, Codable, Sendable, Equatable {
     public var speedMultiplier: Double
     public var smoothScrolling: Bool
 
+    /// Explicit JSON coding keys supporting backward-compatible decoding of older saved profiles.
     private enum CodingKeys: String, CodingKey {
         case id
         case deviceName
@@ -55,6 +66,7 @@ public struct DeviceScrollProfile: Identifiable, Codable, Sendable, Equatable {
         case smoothScrolling
     }
 
+    /// Creates a device scroll profile with defaults suited to standard scroll customization.
     public init(
         id: String,
         deviceName: String,
@@ -75,6 +87,7 @@ public struct DeviceScrollProfile: Identifiable, Codable, Sendable, Equatable {
         self.smoothScrolling = smoothScrolling
     }
 
+    /// Decodes a persisted JSON profile while filling missing fields (like `invertBrowserSwipe`) with safe defaults.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
@@ -87,6 +100,7 @@ public struct DeviceScrollProfile: Identifiable, Codable, Sendable, Equatable {
         smoothScrolling = try container.decodeIfPresent(Bool.self, forKey: .smoothScrolling) ?? false
     }
 
+    /// Fallback rule used for trackpad events whose specific HID sender wasn't identified.
     public static func defaultTrackpadFallback() -> DeviceScrollProfile {
         DeviceScrollProfile(
             id: "fallback:trackpad",
@@ -99,6 +113,7 @@ public struct DeviceScrollProfile: Identifiable, Codable, Sendable, Equatable {
         )
     }
 
+    /// Fallback rule used for mouse events whose specific HID sender wasn't identified.
     public static func defaultMouseFallback() -> DeviceScrollProfile {
         DeviceScrollProfile(
             id: "fallback:mouse",
@@ -111,6 +126,7 @@ public struct DeviceScrollProfile: Identifiable, Codable, Sendable, Equatable {
         )
     }
 
+    /// Builds the default initial profile for a newly discovered HID device.
     public static func defaultProfile(for device: InputDeviceInfo) -> DeviceScrollProfile {
         DeviceScrollProfile(
             id: device.id,
@@ -124,6 +140,7 @@ public struct DeviceScrollProfile: Identifiable, Codable, Sendable, Equatable {
     }
 }
 
+/// Reads macOS global input preferences from `NSGlobalDomain` / CoreFoundation preferences.
 public enum SystemScrollPreferences {
     /// Reads macOS's global Natural Scrolling preference (`com.apple.swipescrolldirection`).
     /// macOS defaults to `true` when the key is absent.
@@ -139,10 +156,12 @@ public enum SystemScrollPreferences {
     }
 }
 
+/// Pure helpers calculating scroll-delta negation and CoreGraphics swipe-inversion flags.
 public enum ScrollDirectionMath {
     /// CoreGraphics field backing `NSEvent.isDirectionInvertedFromDevice`.
     public static let directionInvertedField = CGEventField(rawValue: 137)!
 
+    /// Returns `true` when incoming OS scroll deltas must be negated to satisfy `mode` given `systemNatural`.
     public static func shouldFlip(mode: ScrollDirectionMode, systemNatural: Bool) -> Bool {
         switch mode {
         case .system:
@@ -162,6 +181,7 @@ public enum ScrollDirectionMath {
     }
 }
 
+/// Snapshot of all five vertical and horizontal scroll delta pairs stored on a CoreGraphics `.scrollWheel` event.
 public struct ScrollDeltaValues: Sendable, Equatable {
     public var deltaY: Int64
     public var deltaX: Int64
@@ -198,7 +218,9 @@ public struct ScrollDeltaValues: Sendable, Equatable {
         self.rawX = rawX
     }
 
+    /// Applies axis inversions (`flipY`, `flipX`) and `speed` scaling uniformly across all delta representations.
     public func transformed(flipY: Bool, flipX: Bool, speed: Double) -> ScrollDeltaValues {
+        // Clamp speed multiplier to prevent zeroed or overly extreme deltas.
         let clampedSpeed = min(max(speed, 0.1), 5.0)
         let yScale = (flipY ? -1.0 : 1.0) * clampedSpeed
         let xScale = (flipX ? -1.0 : 1.0) * clampedSpeed
@@ -217,6 +239,7 @@ public struct ScrollDeltaValues: Sendable, Equatable {
         )
     }
 
+    /// Scales discrete integer wheel notches while guaranteeing non-zero input never rounds down to 0.
     private func scaleIntegerDelta(_ value: Int64, scale: Double) -> Int64 {
         guard value != 0 else { return 0 }
         let scaled = Int64((Double(value) * scale).rounded())

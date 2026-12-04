@@ -1,7 +1,12 @@
+// File: MenuBarView.swift (Module: ScrollCraft)
+// SwiftUI popover UI rendered inside the menu bar window: header toggle, permission banner,
+// Scroll Devices per-device rules card, Auto-Scroll settings & exclusions, and footer controls.
+
 import AppKit
 import ScrollCraftCore
 import SwiftUI
 
+/// Primary menu bar popover view driving ScrollCraft configuration.
 struct MenuBarView: View {
     @ObservedObject var coordinator: AppCoordinator
     @ObservedObject var settings: ScrollCraftSettings
@@ -12,8 +17,6 @@ struct MenuBarView: View {
 
             if !coordinator.isAccessibilityGranted || !coordinator.isTapRunning {
                 accessibilityBanner
-            } else if !coordinator.isInputMonitoringGranted {
-                inputMonitoringBanner
             }
 
             Divider()
@@ -43,11 +46,10 @@ struct MenuBarView: View {
         }
     }
 
+    /// Top header displaying the app icon badge, live status subtitle, and master enable switch.
     private var headerSection: some View {
         HStack(spacing: 10) {
-            Image(systemName: statusIconName)
-                .font(.title2)
-                .foregroundStyle(statusColor)
+            Image(nsImage: headerLogoImage)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("ScrollCraft")
@@ -65,6 +67,7 @@ struct MenuBarView: View {
         }
     }
 
+    /// Warning banner shown until macOS Accessibility permission and the event tap are active.
     private var accessibilityBanner: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
@@ -89,30 +92,7 @@ struct MenuBarView: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
-    private var inputMonitoringBanner: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "computermouse.fill")
-                    .foregroundStyle(.blue)
-                Text("Input Monitoring Recommended")
-                    .font(.subheadline.weight(.semibold))
-            }
-            Text("Grant Input Monitoring to tell individual USB/Bluetooth mice apart. Trackpad vs Mouse still works without it.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Button("Enable Input Monitoring") {
-                coordinator.requestInputMonitoringPermission()
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-        }
-        .padding(10)
-        .background(Color.blue.opacity(0.12))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-    }
-
+    /// Tab 1: Per-device scroll rules (device picker, Vertical/Horizontal modes, swipe toggle, speed, smooth scrolling).
     private var devicesTab: some View {
         let profiles = coordinator.selectableDeviceProfiles()
         let activeProfile = coordinator.currentSelectedProfile()
@@ -252,6 +232,7 @@ struct MenuBarView: View {
         }
     }
 
+    /// Tab 2: Middle-click & 3-finger tap auto-scroll controls, reticle sizing, and app exclusions.
     private var autoScrollTab: some View {
         VStack(alignment: .leading, spacing: 10) {
             Toggle("Middle-click auto-scroll", isOn: $settings.autoScrollEnabled)
@@ -338,6 +319,7 @@ struct MenuBarView: View {
         }
     }
 
+    /// Collapsible section to exclude/un-exclude the active app, pick from installed apps, or enter a bundle ID.
     private var exclusionsSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
@@ -418,6 +400,7 @@ struct MenuBarView: View {
         }
     }
 
+    /// Renders each excluded bundle identifier with its resolved app name and remove button.
     private var excludedAppsListContent: some View {
         VStack(alignment: .leading, spacing: 5) {
             ForEach(settings.excludedBundleIDs, id: \.self) { id in
@@ -448,6 +431,7 @@ struct MenuBarView: View {
         .padding(.top, 2)
     }
 
+    /// Bottom controls for Launch at Login, resetting defaults, and quitting ScrollCraft.
     private var footerSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle("Launch at login", isOn: Binding(
@@ -473,6 +457,7 @@ struct MenuBarView: View {
         }
     }
 
+    /// Creates a two-way SwiftUI binding directly into the currently selected `DeviceScrollProfile` property.
     private func profileBinding<T>(
         for profile: DeviceScrollProfile,
         keyPath: WritableKeyPath<DeviceScrollProfile, T>
@@ -489,6 +474,7 @@ struct MenuBarView: View {
         )
     }
 
+    /// Reusable labeled slider row displaying the title and formatted right-aligned numeric readout.
     private func sliderRow(
         title: String,
         valueText: String,
@@ -511,20 +497,16 @@ struct MenuBarView: View {
         }
     }
 
-    private var statusIconName: String {
-        if !coordinator.isAccessibilityGranted || !coordinator.isTapRunning {
-            return "exclamationmark.triangle.fill"
-        }
-        return settings.isEnabled ? "arrow.up.and.down.circle.fill" : "pause.circle"
+    /// Full-color app icon badge reflecting active, paused, or attention-needed state.
+    private var headerLogoImage: NSImage {
+        let hasIssue = !coordinator.isAccessibilityGranted || !coordinator.isTapRunning
+        return ScrollCraftLogo.headerImage(
+            isEnabled: settings.isEnabled,
+            hasIssue: hasIssue
+        )
     }
 
-    private var statusColor: Color {
-        if !coordinator.isAccessibilityGranted || !coordinator.isTapRunning {
-            return .orange
-        }
-        return settings.isEnabled ? .accentColor : .secondary
-    }
-
+    /// Status line rendered below the `ScrollCraft` header title.
     private var statusSubtitle: String {
         if !coordinator.isAccessibilityGranted || !coordinator.isTapRunning {
             return "Waiting for Accessibility permission"

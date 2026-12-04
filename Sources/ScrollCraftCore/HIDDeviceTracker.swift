@@ -1,6 +1,11 @@
+// File: HIDDeviceTracker.swift (Module: ScrollCraftCore)
+// Discovers connected HID pointing devices (trackpads and mice) via IOKit, filters out keyboard-only
+// 2.4G combo receivers until real mouse input arrives, and attributes live scroll events to devices.
+
 import Foundation
 import IOKit.hid
 
+/// Snapshot describing a physical or built-in trackpad or mouse exposed by IOKit HID.
 public struct InputDeviceInfo: Identifiable, Hashable, Sendable {
     public let id: String
     public let name: String
@@ -31,6 +36,7 @@ public struct InputDeviceInfo: Identifiable, Hashable, Sendable {
         self.hasKeyboardSibling = hasKeyboardSibling
     }
 
+    /// Builds a deterministic persistent identifier matching across launches and USB re-plugs.
     public static func stableID(
         name: String,
         kind: DeviceKind,
@@ -45,12 +51,15 @@ public struct InputDeviceInfo: Identifiable, Hashable, Sendable {
     }
 }
 
+/// Tracks connected IOKit HID keyboards/mice/trackpads and correlates live scroll activity to devices.
 public final class HIDDeviceTracker: @unchecked Sendable {
+    /// Timestamped last hardware input observation for mouse or trackpad disambiguation.
     private struct RecentActivity {
         var deviceID: String
         var timestampNs: UInt64
     }
 
+    /// Vendor/Product/Location tuple linking co-located keyboard and mouse HID interfaces on the same dongle.
     private struct HardwareSignature: Hashable {
         let vendorID: Int
         let productID: Int
@@ -80,6 +89,7 @@ public final class HIDDeviceTracker: @unchecked Sendable {
         stop()
     }
 
+    /// Seeds previously verified mouse IDs (e.g. combo dongles confirmed by real mouse input) and rebuilds the list.
     public func setInitiallyVerifiedMouseIDs(_ ids: Set<String>) {
         lock.lock()
         verifiedMouseIDs.formUnion(ids)
@@ -96,6 +106,7 @@ public final class HIDDeviceTracker: @unchecked Sendable {
         return list
     }
 
+    /// Starts the background `IOHIDManager` run loop thread watching device attach/remove/input events.
     public func start() {
         lock.lock()
         let alreadyStarted = (manager != nil)
@@ -157,6 +168,7 @@ public final class HIDDeviceTracker: @unchecked Sendable {
         hidThread.start()
     }
 
+    /// Detaches HID callbacks, stops the dedicated HID run loop thread, and closes `IOHIDManager`.
     public func stop() {
         lock.lock()
         let mgr = manager
@@ -223,6 +235,7 @@ public final class HIDDeviceTracker: @unchecked Sendable {
         return (nil, .trackpad)
     }
 
+    /// Registers matching keyboards (for combo-receiver filtering) and adds pointing devices to `deviceMap`.
     private func handleDeviceMatched(_ device: IOHIDDevice) {
         if isKeyboardInterface(device) {
             if let sig = hardwareSignature(device) {
@@ -250,6 +263,7 @@ public final class HIDDeviceTracker: @unchecked Sendable {
         notifyDevicesChanged(list)
     }
 
+    /// Removes detached HID devices from `deviceMap` and notifies UI observers.
     private func handleDeviceRemoved(_ device: IOHIDDevice) {
         let key = Unmanaged.passUnretained(device).toOpaque()
 
@@ -262,6 +276,7 @@ public final class HIDDeviceTracker: @unchecked Sendable {
         notifyDevicesChanged(list)
     }
 
+    /// Records pointer/wheel activity timestamps and promotes verified combo-dongle mice when real mouse input arrives.
     private func handleInput(from device: IOHIDDevice, value: IOHIDValue) {
         let elem = IOHIDValueGetElement(value)
         let usagePage = Int(IOHIDElementGetUsagePage(elem))
@@ -320,6 +335,7 @@ public final class HIDDeviceTracker: @unchecked Sendable {
         }
     }
 
+    /// Re-enumerates all matched IOKit HID interfaces to rebuild `keyboardSignatures` and `deviceMap`.
     private func refreshDeviceSnapshotLocked(from mgr: IOHIDManager) {
         guard let cfDevices = IOHIDManagerCopyDevices(mgr) else { return }
         let count = CFSetGetCount(cfDevices)
@@ -356,6 +372,7 @@ public final class HIDDeviceTracker: @unchecked Sendable {
         notifyDevicesChanged(list)
     }
 
+    /// Rebuilds the sorted `connectedDevices` array while hiding unverified keyboard-combo receivers.
     private func rebuildConnectedListLocked() {
         var unique: [String: InputDeviceInfo] = [:]
         for info in deviceMap.values {
@@ -378,17 +395,20 @@ public final class HIDDeviceTracker: @unchecked Sendable {
         }
     }
 
+    /// Dispatches updated device lists asynchronously onto `@MainActor`.
     private func notifyDevicesChanged(_ devices: [InputDeviceInfo]) {
         guard let cb = onDevicesChanged else { return }
         Task { @MainActor in cb(devices) }
     }
 
+    /// Returns `true` when the HID interface advertises GenericDesktop Keyboard usage.
     private func isKeyboardInterface(_ device: IOHIDDevice) -> Bool {
         let usagePage = (IOHIDDeviceGetProperty(device, kIOHIDPrimaryUsagePageKey as CFString) as? Int) ?? 0
         let usage = (IOHIDDeviceGetProperty(device, kIOHIDPrimaryUsageKey as CFString) as? Int) ?? 0
         return usagePage == kHIDPage_GenericDesktop && usage == kHIDUsage_GD_Keyboard
     }
 
+    /// Extracts `(vendorID, productID, locationID)` so sibling HID interfaces on the same USB receiver match.
     private func hardwareSignature(_ device: IOHIDDevice) -> HardwareSignature? {
         let vendorID = (IOHIDDeviceGetProperty(device, kIOHIDVendorIDKey as CFString) as? Int) ?? -1
         let productID = (IOHIDDeviceGetProperty(device, kIOHIDProductIDKey as CFString) as? Int) ?? -1
@@ -397,6 +417,7 @@ public final class HIDDeviceTracker: @unchecked Sendable {
         return HardwareSignature(vendorID: vendorID, productID: productID, locationID: locationID)
     }
 
+    /// Inspects HID properties and elements to construct an `InputDeviceInfo`, filtering non-pointer interfaces.
     private func makeDeviceInfo(_ device: IOHIDDevice) -> InputDeviceInfo? {
         let rawName = (IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -464,6 +485,7 @@ public final class HIDDeviceTracker: @unchecked Sendable {
     }
 }
 
+/// `@unchecked Sendable` wrapper transferring the `IOHIDManager` handle onto its dedicated run-loop thread.
 private struct SendableHIDManagerBox: @unchecked Sendable {
     let manager: IOHIDManager
 }
